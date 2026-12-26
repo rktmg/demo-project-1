@@ -41,30 +41,48 @@ pub(super) fn color(v: &Value) -> Option<[u8; 4]> {
 }
 
 fn anim(v: &Value) -> Anim {
+    let list: Vec<&Value> = v["keys"].as_array().into_iter().flatten().collect();
     let mut a = Anim::new(v["base"].as_f64().unwrap_or(0.0));
-    for k in v["keys"].as_array().into_iter().flatten() {
-        // A handle that is not straight makes the movement start or end softly.
-        let bent = |h: &Value| match h {
-            Value::String(s) => s != "linear",
-            Value::Object(_) => h["mode"] != "linear",
-            _ => false,
+    let at = |k: &Value| (int(k, "frame") as f64, k["value"].as_f64().unwrap_or(0.0));
+    let mut keys: Vec<(&Value, (f64, f64))> = list.iter().map(|k| (*k, at(k))).collect();
+    keys.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0));
+    keys.dedup_by_key(|k| k.1 .0 as i64);
+    // How steep a smooth key is: along the line between its neighbours, level at the ends and
+    // where the movement turns.
+    let slope = |i: usize| {
+        let (Some(p), Some(n)) = (i.checked_sub(1).and_then(|i| keys.get(i)), keys.get(i + 1)) else { return 0.0 };
+        let (p, k, n) = (p.1, keys[i].1, n.1);
+        if (k.1 - p.1) * (n.1 - k.1) <= 0.0 { 0.0 } else { (n.1 - p.1) / (n.0 - p.0) }
+    };
+    for (i, (k, p)) in keys.iter().enumerate() {
+        let interp = match keys.get(i + 1) {
+            _ if on(k, "hold", false) => Interp::Hold,
+            None => Interp::Linear,
+            Some((next, q)) => {
+                let (len, change) = (q.0 - p.0, q.1 - p.1);
+                // A handle's length and height as parts of the segment.
+                let handle = |h: &Value, which: usize| {
+                    let mode = h.as_str().or(h["mode"].as_str()).unwrap_or("linear");
+                    let third = 1.0 / 3.0;
+                    let rise = |v: f64| if change.abs() < 1e-9 { 0.0 } else { v / change };
+                    match mode {
+                        "ease" => (third, 0.0),
+                        "smooth" => (third, rise(slope(which) * len * third)),
+                        "free" => {
+                            let t = h["dt"].as_f64().unwrap_or(len / 3.0).max(1e-3);
+                            // Too long ones are cut and keep their slope.
+                            let cut = (len / t).min(1.0);
+                            (t * cut / len, rise(h["dv"].as_f64().unwrap_or(0.0) * cut))
+                        }
+                        _ => (third, third),
+                    }
+                };
+                let (o, n) = (handle(&k["out"], i), handle(&next["in"], i + 1));
+                Interp::with_handles([o.0, o.1, 1.0 - n.0, 1.0 - n.1])
+            }
         };
-        let interp = match (on(k, "hold", false), bent(&k["out"])) {
-            (true, _) => Interp::Hold,
-            (_, true) => Interp::EaseOut,
-            _ => Interp::Linear,
-        };
-        if let (true, Some(last)) = (bent(&k["in"]), a.keys.last_mut()) {
-            last.interp = match last.interp {
-                Interp::EaseOut => Interp::EaseInOut,
-                Interp::Linear => Interp::EaseIn,
-                other => other,
-            };
-        }
-        a.keys.push(Key { frame: int(k, "frame"), value: k["value"].as_f64().unwrap_or(0.0), interp });
+        a.keys.push(Key { frame: p.0 as i64, value: p.1, interp });
     }
-    a.keys.sort_by_key(|k| k.frame);
-    a.keys.dedup_by_key(|k| k.frame);
     a
 }
 

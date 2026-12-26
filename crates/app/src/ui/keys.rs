@@ -13,6 +13,12 @@ pub fn handle(app: &mut App, ctx: &Context) {
     let events = ctx.input(|i| i.events.clone());
     for e in events {
         match e {
+            // Keyframes that are chosen come before the clips they belong to.
+            Event::Copy | Event::Cut if app.keyframes.open && !app.keyframes.picked.is_empty() => {
+                super::keyframes::copy(app, e == Event::Cut);
+                ctx.copy_text(format!("{} keyframes", yc_core::APP_NAME));
+            }
+            Event::Paste(t) if app.keyframes.open && t.ends_with("keyframes") => super::keyframes::paste(app),
             Event::Copy | Event::Cut if app.page == Page::Composite => {
                 super::composite::copy(app, e == Event::Cut);
                 if !app.comp.copied.is_empty() {
@@ -45,6 +51,9 @@ fn press(app: &mut App, k: Chord, repeat: bool) {
     // Cut, copy and paste arrive as events of their own.
     if repeat && !c.repeats || matches!(c.id, "cut" | "copy" | "paste") && k.command {
         return;
+    }
+    if app.keyframes.open && !app.keyframes.picked.is_empty() && matches!(c.id, "delete" | "ripple-delete" | "comp-delete" | "node-delete") {
+        return super::keyframes::delete(app);
     }
     if (c.on)(app) {
         (c.run)(app);
@@ -96,7 +105,7 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
             "split-caption", "record",
         ],
     ),
-    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "zoom-in", "zoom-out", "zoom-fit"]),
+    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "keyframes", "zoom-in", "zoom-out", "zoom-fit"]),
     ("Color Page", &["node-serial", "node-parallel", "node-layer", "node-toggle", "node-delete", "bypass", "highlight", "grab-still"]),
     ("Compositing Page", &["comp-find", "comp-view", "comp-toggle", "comp-rename", "comp-duplicate", "comp-delete", "comp-fit"]),
     ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "project-settings", "new-timeline", "shortcuts", "quit"]),

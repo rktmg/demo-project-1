@@ -7,6 +7,7 @@ pub mod extras;
 pub mod gallery;
 pub mod graph;
 pub mod inspector;
+pub mod keyframes;
 pub mod keys;
 pub mod mixer;
 pub mod multicam;
@@ -47,6 +48,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     Panel::bottom("pages").exact_size(34.0).frame(bar).show(ui, |ui| top::page_bar(app, ui));
     let panel = Frame::new().fill(th().panel);
     let height = ui.available_height();
+    let keys = |app: &mut App, ui: &mut egui::Ui| {
+        if app.keyframes.open {
+            Panel::bottom("keyframes")
+                .resizable(true)
+                .default_size(190.0)
+                .size_range(90.0..=(height * 0.5).max(91.0))
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| keyframes::show(app, ui)));
+        }
+    };
     match app.page {
         Page::Edit | Page::Media | Page::Cut => {
             Panel::bottom("timeline")
@@ -55,6 +66,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .size_range(170.0..=(height - 200.0).max(171.0))
                 .frame(panel)
                 .show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
+            keys(app, ui);
             Panel::left("pool")
                 .resizable(true)
                 .default_size(320.0)
@@ -89,6 +101,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| color::scopes(app, ui));
                     })
                 });
+            keys(app, ui);
             Panel::bottom("strip").exact_size(84.0).frame(panel).show(ui, |ui| fill(ui, |ui| color::clip_strip(app, ui)));
             Panel::left("gallery")
                 .resizable(true)
@@ -118,6 +131,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         graph::show(app, ui);
                     })
                 });
+            keys(app, ui);
             Panel::bottom("strip").exact_size(84.0).frame(panel).show(ui, |ui| fill(ui, |ui| color::clip_strip(app, ui)));
             Panel::left("node list")
                 .resizable(true)

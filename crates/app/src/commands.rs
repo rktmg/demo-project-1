@@ -209,6 +209,7 @@ pub static ALL: &[Command] = commands! {
     "zoom-in" "Zoom In" [repeats] => |a| a.zoom_by(1.5, None);
     "zoom-out" "Zoom Out" [repeats] => |a| a.zoom_by(1.0 / 1.5, None);
     "zoom-fit" "Zoom to Fit" => |a| a.zoom_fit();
+    "keyframes" "Keyframes" => |a| a.keyframes.open = !a.keyframes.open;
     // Color
     "node-serial" "Add Serial Node" [color] => |a| crate::ui::nodes::add_node(a, Join::Serial);
     "node-parallel" "Add Parallel Node" [color] => |a| crate::ui::nodes::add_node(a, Join::Parallel);
@@ -337,6 +338,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("zoom-in", "Ctrl+="),
     ("zoom-out", "Ctrl+-"),
     ("zoom-fit", "Shift+Z"),
+    ("keyframes", "Ctrl+Shift+K"),
     ("node-serial", "Alt+S"),
     ("node-parallel", "Alt+P"),
     ("node-layer", "Alt+L"),

@@ -36,6 +36,7 @@ fn switched(app: &App, id: &str) -> Option<bool> {
         "snapping" => app.snapping,
         "linked" => app.linked,
         "loop" => app.looping,
+        "keyframes" => app.keyframes.open,
         "multicam-view" => app.multicam_view,
         _ => return None,
     })
@@ -60,7 +61,7 @@ const TIMELINE: &[&str] = &[
     "delete-empty-tracks", "-", "caption", "split-caption", "record", "-", "leave-nested", "multicam", "multicam-view", "-", "new-timeline", "duplicate-timeline", "delete-timeline",
 ];
 const MARK: &[&str] = &["mark-in", "mark-out", "mark-clip", "clear-marks", "-", "marker", "edit-marker", "next-marker", "previous-marker"];
-const VIEW: &[&str] = &["snapping", "linked", "loop", "-", "zoom-in", "zoom-out", "zoom-fit"];
+const VIEW: &[&str] = &["keyframes", "-", "snapping", "linked", "loop", "-", "zoom-in", "zoom-out", "zoom-fit"];
 const CLIP: &[&str] = &[
     "split", "join", "-", "trim-start", "trim-end", "ripple-start", "ripple-end", "-", "speed", "freeze", "transition", "enable", "link", "-",
     "compound", "decompose", "open-nested", "-", "sync-sound", "find-cuts", "stabilize",

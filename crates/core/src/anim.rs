@@ -14,6 +14,9 @@ pub enum Interp {
     EaseInOut,
     /// Holds the value until the next key.
     Hold,
+    /// A curve of its own: the two handles of a cubic Bezier, as thousandths of the segment's
+    /// length and of its change (time and value of the first, then of the second).
+    Bezier([i16; 4]),
 }
 
 impl Interp {
@@ -27,7 +30,68 @@ impl Interp {
             Interp::EaseOut => "Ease Out",
             Interp::EaseInOut => "Ease In and Out",
             Interp::Hold => "Hold",
+            Interp::Bezier(_) => "Curve",
         }
+    }
+
+    /// The handles of the curve, as parts of the segment.
+    pub fn handles(self) -> Option<[f64; 4]> {
+        const A: f64 = 1.0 / 3.0;
+        const B: f64 = 2.0 / 3.0;
+        Some(match self {
+            Interp::Linear => [A, A, B, B],
+            Interp::EaseOut => [A, 0.0, B, B],
+            Interp::EaseIn => [A, A, B, 1.0],
+            Interp::EaseInOut => [A, 0.0, B, 1.0],
+            Interp::Hold => return None,
+            Interp::Bezier(b) => b.map(|v| v as f64 / 1000.0),
+        })
+    }
+
+    /// The curve with these handles; one of the usual ones when it is the same.
+    pub fn with_handles(h: [f64; 4]) -> Self {
+        let h = [h[0].clamp(0.0, 1.0), h[1], h[2].clamp(0.0, 1.0), h[3]].map(|v| (v * 1000.0).round().clamp(-32_000.0, 32_000.0) as i16);
+        let same = |i: &Interp| i.handles().is_some_and(|k| k.iter().zip(h).all(|(a, b)| (a * 1000.0 - b as f64).abs() <= 1.0));
+        [Interp::Linear, Interp::EaseIn, Interp::EaseOut, Interp::EaseInOut].into_iter().find(same).unwrap_or(Interp::Bezier(h))
+    }
+
+    /// Where on its Bezier a segment is at a part of the time.
+    fn along(self, t: f64) -> f64 {
+        let Interp::Bezier(_) = self else { return t };
+        let [a, _, b, _] = self.handles().unwrap();
+        let x = |s: f64| {
+            let u = 1.0 - s;
+            3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+        };
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..40 {
+            let mid = (low + high) / 2.0;
+            if x(mid) < t { low = mid } else { high = mid }
+        }
+        (low + high) / 2.0
+    }
+
+    /// The curves of both halves when the segment is parted at a part of its time, so that the
+    /// movement stays the same.
+    fn parted(self, t: f64) -> Option<(Self, Self)> {
+        let [ax, ay, bx, by] = self.handles()?;
+        let s = self.along(t);
+        let mix = |p: (f64, f64), q: (f64, f64)| (p.0 + (q.0 - p.0) * s, p.1 + (q.1 - p.1) * s);
+        let (p0, p1, p2, p3) = ((0.0, 0.0), (ax, ay), (bx, by), (1.0, 1.0));
+        let (a, b, c) = (mix(p0, p1), mix(p1, p2), mix(p2, p3));
+        let (d, e) = (mix(a, b), mix(b, c));
+        let m = mix(d, e);
+        // Each half as parts of its own length and change.
+        let own = |from: (f64, f64), to: (f64, f64), p: (f64, f64), q: (f64, f64)| {
+            let part = |v: f64, a: f64, b: f64, flat: f64| if (b - a).abs() < 1e-9 { flat } else { (v - a) / (b - a) };
+            Interp::with_handles([
+                part(p.0, from.0, to.0, 0.0),
+                part(p.1, from.1, to.1, 0.0),
+                part(q.0, from.0, to.0, 1.0),
+                part(q.1, from.1, to.1, 1.0),
+            ])
+        };
+        Some((own(p0, m, a, d), own(m, p3, e, c)))
     }
 
     /// Way covered at a part of the time.
@@ -39,6 +103,12 @@ impl Interp {
             Interp::EaseIn => t * (1.0 + t - t * t),
             Interp::EaseInOut => t * t * (3.0 - 2.0 * t),
             Interp::Hold => 0.0,
+            Interp::Bezier(_) => {
+                let [_, a, _, b] = self.handles().unwrap();
+                let s = self.along(t);
+                let u = 1.0 - s;
+                3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+            }
         }
     }
 }
@@ -119,8 +189,21 @@ impl Anim {
                 self.base = v;
             }
         } else {
-            let v = self.at(frame);
-            self.set_key(frame, v);
+            self.insert_key(frame);
+        }
+    }
+
+    /// Adds a key on the curve without changing the movement.
+    pub fn insert_key(&mut self, frame: i64) {
+        let v = self.at(frame);
+        let i = self.keys.partition_point(|k| k.frame <= frame);
+        let parted = match (i.checked_sub(1).and_then(|i| self.keys.get(i)), self.keys.get(i)) {
+            (Some(a), Some(b)) if a.frame < frame => a.interp.parted((frame - a.frame) as f64 / (b.frame - a.frame) as f64),
+            _ => None,
+        };
+        self.set_key(frame, v);
+        if let Some((a, b)) = parted {
+            (self.keys[i - 1].interp, self.keys[i].interp) = (a, b);
         }
     }
 
@@ -166,6 +249,29 @@ impl Anim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_curves_move_as_drawn_and_can_be_parted() {
+        // The same as the easing it is made of.
+        let c = Interp::Bezier([333, 0, 667, 1000]);
+        assert!((0..=20).all(|i| (c.at(i as f64 / 20.0) - Interp::EaseInOut.at(i as f64 / 20.0)).abs() < 2e-3));
+        assert_eq!(Interp::with_handles([0.333, 0.0, 0.667, 1.0]), Interp::EaseInOut);
+        // One that shoots past the end and comes back.
+        let over = Interp::with_handles([0.2, 1.6, 0.6, 1.0]);
+        assert!((0..100).any(|i| over.at(i as f64 / 100.0) > 1.05) && (over.at(1.0) - 1.0).abs() < 1e-9 && over.at(0.0).abs() < 1e-9);
+        // A new key in the middle leaves the movement as it was.
+        for interp in [over, Interp::EaseOut, Interp::EaseInOut, Interp::Linear, Interp::Hold] {
+            let a = Anim { base: 0.0, keys: vec![Key { frame: 10, value: 5.0, interp }, Key { frame: 110, value: 45.0, interp: Interp::Linear }] };
+            let mut b = a.clone();
+            b.toggle_key(47);
+            assert_eq!(b.keys.len(), 3);
+            for f in 0..130 {
+                assert!((a.at(f) - b.at(f)).abs() < 0.2, "{interp:?} at {f}: {} {}", a.at(f), b.at(f));
+            }
+        }
+        let text = serde_json::to_string(&over).unwrap();
+        assert_eq!(serde_json::from_str::<Interp>(&text).unwrap(), over);
+    }
 
     #[test]
     fn a_recorded_movement_needs_few_keys() {

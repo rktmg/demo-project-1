@@ -60,7 +60,6 @@ pub struct ColorState {
     pub copied: Option<Grade>,
     pub zoom: bool,
     pub rotation: bool,
-    pub keyframes: bool,
 }
 
 impl Default for ColorState {
@@ -81,7 +80,6 @@ impl Default for ColorState {
             copied: None,
             zoom: true,
             rotation: true,
-            keyframes: false,
         }
     }
 }
