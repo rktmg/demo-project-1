@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/media", "crates/render", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+yc-core = { path = "crates/core" }
+yc-media = { path = "crates/media" }
+yc-render = { path = "crates/render" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+rayon = "1"
+parking_lot = "0.12"
+
+# Per-pixel loops are unusable without optimisation, so debug builds optimise them too.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.yc-render]
+opt-level = 3
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "debuginfo"

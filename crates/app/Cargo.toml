@@ -1,0 +1,19 @@
+[package]
+name = "yamaarcut"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+yc-core.workspace = true
+yc-media.workspace = true
+yc-render.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+rfd = "0.18"
+cpal = "0.18"
+fontdb = "0.23"
+
+[dev-dependencies]
+egui_kittest = "0.38"

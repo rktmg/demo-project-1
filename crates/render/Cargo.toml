@@ -1,0 +1,15 @@
+[package]
+name = "yc-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+yc-core.workspace = true
+yc-media.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+cosmic-text = "0.19"
+
+[dev-dependencies]
+serde_json.workspace = true
