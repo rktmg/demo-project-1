@@ -5,6 +5,7 @@
 
 mod edl;
 mod fcpxml;
+mod graphs;
 mod kinoklip;
 mod otio;
 

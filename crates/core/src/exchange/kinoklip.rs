@@ -11,11 +11,11 @@ use crate::{Anim, AudioFx, AudioFxKind, Curve, Effect, EffectKind, Generator, Ge
 use serde_json::Value;
 
 /// A name without what differs between spellings.
-fn plain(t: &str) -> String {
+pub(super) fn plain(t: &str) -> String {
     t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-fn text(v: &Value, k: &str) -> String {
+pub(super) fn text(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or("").to_string()
 }
 
@@ -23,7 +23,7 @@ fn int(v: &Value, k: &str) -> i64 {
     v[k].as_i64().or(v[k].as_f64().map(|f| f as i64)).unwrap_or(0)
 }
 
-fn on(v: &Value, k: &str, default: bool) -> bool {
+pub(super) fn on(v: &Value, k: &str, default: bool) -> bool {
     v[k].as_bool().unwrap_or(default)
 }
 
@@ -33,7 +33,7 @@ fn fps(v: &Value) -> Option<Rational> {
 }
 
 /// `#AARRGGBB` or `#RRGGBB`.
-fn color(v: &Value) -> Option<[u8; 4]> {
+pub(super) fn color(v: &Value) -> Option<[u8; 4]> {
     let t = v.as_str().or(v["color"].as_str())?.strip_prefix('#')?;
     let n = u32::from_str_radix(t, 16).ok()?;
     let [a, r, g, b] = n.to_be_bytes();
@@ -68,11 +68,11 @@ fn anim(v: &Value) -> Anim {
     a
 }
 
-fn value(set: &Value, k: &str) -> Option<Anim> {
+pub(super) fn value(set: &Value, k: &str) -> Option<Anim> {
     set["values"][k].is_object().then(|| anim(&set["values"][k]))
 }
 
-fn scaled(mut a: Anim, k: f64) -> Anim {
+pub(super) fn scaled(mut a: Anim, k: f64) -> Anim {
     a.base *= k;
     a.keys.iter_mut().for_each(|x| x.value *= k);
     a
@@ -354,15 +354,20 @@ fn clip(d: &mut Desk, t: &Timeline, v: &Value, kind: TrackKind, media: &HashMap<
     if v["grade"].is_object() {
         c.grade = grade(&v["grade"]);
     }
-    for (k, what) in [("composition", "Compositions"), ("masks", "Clip masks"), ("stabilization", "Stabilization data")] {
-        if v[k].is_object() || v[k].as_array().is_some_and(|a| !a.is_empty()) {
-            d.note(format!("{what} are not taken over"));
+    if kind == TrackKind::Video {
+        let mut g = super::graphs::graph(d, &v["composition"], t, media);
+        if v["masks"].is_array() {
+            g = super::graphs::masks(d, &v["masks"], size, g);
         }
+        c.comp = g.map(Arc::new);
+    }
+    if v["stabilization"].is_object() {
+        d.note("Stabilization data is not taken over");
     }
     c
 }
 
-fn effect_kind(id: &str) -> Option<EffectKind> {
+pub(super) fn effect_kind(id: &str) -> Option<EffectKind> {
     let id = match id {
         "pixelate" => "Mosaic",
         "pencil_sketch" => "Pencil Sketch",
@@ -384,7 +389,7 @@ fn effect_kind(id: &str) -> Option<EffectKind> {
 }
 
 /// Takes over the values whose names agree. Percent become parts where ours are parts.
-fn values(params: &'static [EffectParam], out: &mut [Anim], set: &Value) {
+pub(super) fn values(params: &'static [EffectParam], out: &mut [Anim], set: &Value) {
     let find = |label: &str| {
         let l = plain(label);
         set["values"].as_object().into_iter().flatten().find(|(k, _)| plain(k) == l).map(|x| anim(x.1))
