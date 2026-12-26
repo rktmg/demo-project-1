@@ -762,7 +762,7 @@ impl App {
     pub fn go_marker(&mut self, forward: bool) {
         let f = self.playhead();
         let mut v = self.t().markers.iter().map(|m| m.frame);
-        let to = if forward { v.find(|p| *p > f) } else { v.filter(|p| *p < f).last() };
+        let to = if forward { v.find(|p| *p > f) } else { v.rfind(|p| *p < f) };
         if let Some(to) = to {
             self.go(to);
         }
