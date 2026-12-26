@@ -297,7 +297,8 @@ fn projects_survive_saving() {
         let mut c = clip("a", 0, 10, 0, 10);
         c.params.set(ParamId::ZoomX, 0, 2.0);
         c.effects.push(Effect::new(EffectKind::GaussianBlur));
-        c.curves[1].insert(0.5, 0.6);
+        c.grade.node_mut(0).curves[1].insert(0.5, 0.6);
+        c.comp = Some(Comp::for_clip(true).into());
         p.timeline_mut().overwrite(vec![(V1, c)])
     })
     .unwrap();
@@ -312,6 +313,27 @@ fn projects_survive_saving() {
     std::fs::write(dir.join("y.yacut"), "hello").unwrap();
     assert!(Document::load(&dir.join("y.yacut")).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn grades_of_the_first_format_move_into_a_node() {
+    let mut p = Project::new("p");
+    let mut c = clip("a", 0, 10, 0, 10);
+    c.params.set(ParamId::ZoomX, 0, 2.0);
+    c.params.set(ParamId::GainR, 0, 1.5);
+    c.curves[0].insert(0.5, 0.6);
+    p.timeline_mut().overwrite(vec![(V1, c)]).unwrap();
+    p.format = 1;
+    let file = std::env::temp_dir().join(format!("yc-old-{}.yacut", std::process::id()));
+    std::fs::write(&file, serde_json::to_string(&p).unwrap()).unwrap();
+    let d = Document::load(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let c = &d.project().timeline().video[0].clips[0];
+    assert_eq!(c.params.at(ParamId::ZoomX, 0), 2.0);
+    assert_eq!(c.params.at(ParamId::GainR, 0), 1.0);
+    assert_eq!(c.grade.nodes[0].params.at(ParamId::GainR, 0), 1.5);
+    assert_eq!(c.grade.nodes[0].curves[0].points.len(), 3);
+    assert_eq!(d.project().format, 2);
 }
 
 struct Rng(u64);
@@ -350,10 +372,17 @@ fn random_edits_keep_every_rule() {
             let at = g.range(0, 400);
             let delta = g.range(-60, 60);
             let edge = if g.below(2) == 0 { Edge::Start } else { Edge::End };
-            let op = g.below(19);
+            let op = g.below(26);
             let (len, head) = (g.range(1, 80), g.range(0, 40));
             let (x, y, z) = (g.range(-2, 2), g.range(1, 40), g.below(5));
             let r = d.edit("op", |p| {
+                if op == 25 {
+                    let t = p.timeline();
+                    let ids: Vec<Id> = ids.iter().copied().filter(|i| t.clip(*i).is_some_and(|c| c.nested_id().is_none())).collect();
+                    let new = p.make_compound(&ids)?;
+                    p.timelines.last().unwrap().check().map_err(|e| panic!("inner: {e}"))?;
+                    return if z < 2 { Ok(()) } else { p.decompose(new[0]).map(|_| ()) };
+                }
                 let t = p.timeline_mut();
                 let fps = t.fps;
                 match op {
@@ -392,6 +421,42 @@ fn random_edits_keep_every_rule() {
                     }
                     16 => t.extract_range(at, at + y),
                     17 => t.delete_gaps().map(|_| ()),
+                    18 => t.swap_with(one, z > 2),
+                    19 => {
+                        let r = [(24, 1), (25, 1), (30000, 1001), (60, 1), (24000, 1001)][z as usize];
+                        // Not too often: a very high rate makes everything long.
+                        if y < 8 {
+                            t.set_fps(Rational::new(r.0, r.1));
+                        }
+                        Ok(())
+                    }
+                    20 => {
+                        let c = t.clip(one).ok_or(EditError::NoSuchClip)?;
+                        let (len, room) = (c.duration, c.source_duration_us - c.source_in_us);
+                        let t = t.clip_mut(one).unwrap();
+                        let mut a = Anim::new(100.0);
+                        a.set_key(0, 60.0 + y as f64);
+                        a.set_key(len.max(2) / 2, 20.0 + y as f64 * 2.0);
+                        t.params.put(ParamId::Speed, a);
+                        // The inspector refuses a curve the media is too short for.
+                        if t.source_duration_us > 0 && t.span_us(len, fps) > room {
+                            return Err(EditError::NoHandles);
+                        }
+                        p.timeline_mut().tidy();
+                        Ok(())
+                    }
+                    21 => t.align_transition(one, [Alignment::Center, Alignment::Start, Alignment::End][z as usize % 3]),
+                    22 => {
+                        t.mark_in = Some(at);
+                        t.mark_out = Some(at + y);
+                        let c = vec![(TrackKind::Video, clip("f", 0, len, head, head + len))];
+                        let mode = if z > 1 { SourceEdit::FitToFill } else { SourceEdit::RippleOverwrite };
+                        t.source_edit(c, mode, Some(0), None, at).map(|_| ())
+                    }
+                    23 => {
+                        let c = Timeline::caption("hello", 0, len);
+                        t.source_edit(vec![(TrackKind::Subtitle, c)], SourceEdit::Overwrite, None, None, at).map(|_| ())
+                    }
                     _ => t.lift_range(at, at + y),
                 }
             });

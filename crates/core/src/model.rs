@@ -2,9 +2,13 @@
 //! Project, media pool, timelines, tracks and clips. Clips and media items sit behind `Arc`, so
 //! a copy of a whole project (one undo step, one render snapshot) costs a few pointers.
 
+use crate::audiofx::{AudioFx, Automation, Bus, Send};
+use crate::comp::Comp;
 use crate::curve::Curve;
-use crate::effects::Effect;
-use crate::params::Params;
+use crate::effects::{Effect, Generator};
+use crate::grade::{Grade, Still};
+use crate::params::{ParamId, Params};
+use crate::path::Motion;
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -23,6 +27,9 @@ fn is_false(b: &bool) -> bool {
 }
 fn one() -> f64 {
     1.0
+}
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 // ---- media pool ---------------------------------------------------------------------------
@@ -62,6 +69,31 @@ pub struct MediaItem {
     /// The colour matrix is BT.601 (else BT.709).
     #[serde(default)]
     pub bt601: bool,
+    /// Bits per channel.
+    #[serde(default = "eight")]
+    pub depth: u8,
+    /// Index into `colorspace::NAMES`: how the camera wrote the colours.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub space: usize,
+    /// A smaller copy that is quick to decode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<PathBuf>,
+    /// Timecode of the first frame, from the camera.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub start_timecode: i64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub notes: String,
+    /// 0 to 5 stars.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rating: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
+}
+
+fn eight() -> u8 {
+    8
 }
 
 fn default_fps() -> Rational {
@@ -69,6 +101,34 @@ fn default_fps() -> Rational {
 }
 
 impl MediaItem {
+    /// An item that only names a file; probing fills in the rest.
+    pub fn stub(path: PathBuf, kind: MediaKind) -> Self {
+        Self {
+            id: 0,
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path,
+            relative: None,
+            kind,
+            duration_us: 0,
+            width: 0,
+            height: 0,
+            fps: default_fps(),
+            has_audio: false,
+            channels: 0,
+            codec: String::new(),
+            bin: String::new(),
+            bt601: false,
+            depth: 8,
+            space: 0,
+            proxy: None,
+            start_timecode: 0,
+            notes: String::new(),
+            rating: 0,
+            color: None,
+            markers: Vec::new(),
+        }
+    }
+
     pub fn has_video(&self) -> bool {
         self.kind != MediaKind::Audio
     }
@@ -101,6 +161,64 @@ pub struct Title {
     pub outline: f32,
     pub outline_color: [u8; 4],
     pub shadow: bool,
+    /// Extra space between letters, in thousandths of the size.
+    #[serde(default)]
+    pub tracking: f32,
+    #[serde(default = "line_height")]
+    pub line_height: f32,
+    #[serde(default)]
+    pub motion: TitleMotion,
+    /// Frames the motion takes at the start, and at the end where it has one.
+    #[serde(default = "motion_frames")]
+    pub motion_frames: i64,
+}
+
+fn line_height() -> f32 {
+    1.2
+}
+fn motion_frames() -> i64 {
+    20
+}
+
+/// Ways a title comes and goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TitleMotion {
+    #[default]
+    None,
+    /// Letter by letter.
+    WriteOn,
+    FadeLetters,
+    /// Each line rises into place.
+    Rise,
+    /// Letters grow into place.
+    Pop,
+    /// Rolls up through the frame over the whole clip.
+    Roll,
+    /// Runs from right to left over the whole clip.
+    Crawl,
+}
+
+impl TitleMotion {
+    pub const ALL: [TitleMotion; 7] = [
+        TitleMotion::None,
+        TitleMotion::WriteOn,
+        TitleMotion::FadeLetters,
+        TitleMotion::Rise,
+        TitleMotion::Pop,
+        TitleMotion::Roll,
+        TitleMotion::Crawl,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            TitleMotion::None => "None",
+            TitleMotion::WriteOn => "Write On",
+            TitleMotion::FadeLetters => "Fade Letters",
+            TitleMotion::Rise => "Rise",
+            TitleMotion::Pop => "Pop",
+            TitleMotion::Roll => "Roll",
+            TitleMotion::Crawl => "Crawl",
+        }
+    }
 }
 
 impl Default for Title {
@@ -119,6 +237,10 @@ impl Default for Title {
             outline: 0.0,
             outline_color: [0, 0, 0, 255],
             shadow: false,
+            tracking: 0.0,
+            line_height: 1.2,
+            motion: TitleMotion::None,
+            motion_frames: 20,
         }
     }
 }
@@ -135,6 +257,43 @@ impl Title {
             ..Self::default()
         }
     }
+
+    /// The look of subtitles unless a track says otherwise.
+    pub fn caption() -> Self {
+        Self {
+            text: String::new(),
+            size: 54.0,
+            y: 0.88,
+            outline: 3.0,
+            ..Self::default()
+        }
+    }
+
+    /// Ready-made titles of the library: name, text and look.
+    pub fn presets() -> Vec<(&'static str, Title)> {
+        let base = Title::default;
+        vec![
+            ("Text", base()),
+            ("Lower Third", Title::lower_third()),
+            ("Lower Third Right", Title { align: Align::Right, x: 0.93, ..Title::lower_third() }),
+            ("Text Box", Title { background: [20, 24, 34, 220], size: 72.0, ..base() }),
+            ("Outlined", Title { bold: true, outline: 6.0, size: 120.0, ..base() }),
+            ("Write On", Title { motion: TitleMotion::WriteOn, motion_frames: 48, ..base() }),
+            ("Fade Letters", Title { motion: TitleMotion::FadeLetters, motion_frames: 36, ..base() }),
+            ("Rise", Title { motion: TitleMotion::Rise, bold: true, ..base() }),
+            ("Pop", Title { motion: TitleMotion::Pop, bold: true, size: 130.0, ..base() }),
+            (
+                "Rolling Credits",
+                Title {
+                    text: "Directed by\nName\n\nEdited by\nName\n\nMusic\nName\n\nThank you".into(),
+                    motion: TitleMotion::Roll,
+                    size: 60.0,
+                    ..base()
+                },
+            ),
+            ("Crawl", Title { motion: TitleMotion::Crawl, size: 54.0, y: 0.92, ..base() }),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,63 +303,126 @@ pub enum ClipKind {
     Solid([u8; 3]),
     /// Applies its grade and effects to everything below it.
     Adjustment,
+    Generator(Generator),
+    /// Another timeline: a compound clip or a multicam clip.
+    Nested { timeline: Id },
+    /// A subtitle.
+    Caption(String),
+    /// A picture made only by the clip's node graph.
+    Composition,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TransitionKind {
-    CrossDissolve,
-    DipToBlack,
-    DipToWhite,
-    WipeLeft,
-    WipeRight,
-    WipeDown,
-    Slide,
-    Push,
-    /// Sound: equal power (+3 dB).
-    CrossFade,
+macro_rules! transitions {
+    ($($id:ident $label:literal,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum TransitionKind {
+            $($id,)*
+            /// Sound: equal power (+3 dB).
+            CrossFade,
+            /// Sound: straight gains (0 dB), for the same sound on both sides.
+            LinearFade,
+        }
+        impl TransitionKind {
+            pub const VIDEO: &'static [TransitionKind] = &[$(TransitionKind::$id),*];
+            pub const AUDIO: &'static [TransitionKind] = &[TransitionKind::CrossFade, TransitionKind::LinearFade];
+            pub fn label(self) -> &'static str {
+                match self {
+                    $(TransitionKind::$id => $label,)*
+                    TransitionKind::CrossFade => "Cross Fade +3 dB",
+                    TransitionKind::LinearFade => "Cross Fade 0 dB",
+                }
+            }
+        }
+    };
+}
+
+transitions! {
+    CrossDissolve "Cross Dissolve",
+    AdditiveDissolve "Additive Dissolve",
+    BlurDissolve "Blur Dissolve",
+    DipToBlack "Dip to Black",
+    DipToWhite "Dip to White",
+    NoiseDissolve "Noise Dissolve",
+    PixelDissolve "Mosaic Dissolve",
+    WipeLeft "Wipe Left",
+    WipeRight "Wipe Right",
+    WipeUp "Wipe Up",
+    WipeDown "Wipe Down",
+    DiagonalWipe "Diagonal Wipe",
+    ClockWipe "Clock Wipe",
+    BarnDoor "Barn Door",
+    Blinds "Venetian Blinds",
+    Checker "Checkerboard",
+    IrisCircle "Iris Circle",
+    IrisDiamond "Iris Diamond",
+    IrisStar "Iris Star",
+    Slide "Slide",
+    SlideUp "Slide Up",
+    Push "Push",
+    PushUp "Push Up",
+    Split "Split",
+    Zoom "Zoom",
+    CrossZoom "Cross Zoom",
+    Spin "Spin",
+    WhipPan "Whip Pan",
+    Glitch "Glitch",
+    LightLeak "Light Leak",
 }
 
 impl TransitionKind {
-    pub const VIDEO: [TransitionKind; 8] = [
-        TransitionKind::CrossDissolve,
-        TransitionKind::DipToBlack,
-        TransitionKind::DipToWhite,
-        TransitionKind::WipeLeft,
-        TransitionKind::WipeRight,
-        TransitionKind::WipeDown,
-        TransitionKind::Slide,
-        TransitionKind::Push,
-    ];
+    pub fn is_audio(self) -> bool {
+        Self::AUDIO.contains(&self)
+    }
+}
 
+/// Where a transition lies on its cut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Alignment {
+    #[default]
+    Center,
+    /// Starts at the cut.
+    Start,
+    /// Ends at the cut.
+    End,
+}
+
+impl Alignment {
+    pub const ALL: [Alignment; 3] = [Alignment::Center, Alignment::Start, Alignment::End];
     pub fn label(self) -> &'static str {
         match self {
-            TransitionKind::CrossDissolve => "Cross Dissolve",
-            TransitionKind::DipToBlack => "Dip to Black",
-            TransitionKind::DipToWhite => "Dip to White",
-            TransitionKind::WipeLeft => "Wipe Left",
-            TransitionKind::WipeRight => "Wipe Right",
-            TransitionKind::WipeDown => "Wipe Down",
-            TransitionKind::Slide => "Slide",
-            TransitionKind::Push => "Push",
-            TransitionKind::CrossFade => "Cross Fade",
+            Alignment::Center => "Center on Edit",
+            Alignment::Start => "Start on Edit",
+            Alignment::End => "End on Edit",
         }
     }
 }
 
-/// At a cut a transition belongs to the head of the incoming clip and is centred on the cut.
-/// At a free end it fades from or to nothing, inside the clip.
+/// At a cut a transition belongs to the head of the incoming clip. At a free end it fades from
+/// or to nothing, inside the clip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transition {
     pub kind: TransitionKind,
     pub duration: i64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: Alignment,
+    /// Runs the other way round.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reverse: bool,
 }
 
 impl Transition {
+    pub fn new(kind: TransitionKind, duration: i64) -> Self {
+        Self { kind, duration, align: Alignment::Center, reverse: false }
+    }
     pub fn before_cut(&self) -> i64 {
-        self.duration / 2
+        match self.align {
+            Alignment::Center => self.duration / 2,
+            Alignment::Start => 0,
+            Alignment::End => self.duration,
+        }
     }
     pub fn after_cut(&self) -> i64 {
-        self.duration - self.duration / 2
+        self.duration - self.before_cut()
     }
 }
 
@@ -216,10 +438,19 @@ pub enum BlendMode {
     Overlay,
     SoftLight,
     Difference,
+    HardLight,
+    ColorDodge,
+    ColorBurn,
+    Exclusion,
+    Subtract,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
 }
 
 impl BlendMode {
-    pub const ALL: [BlendMode; 9] = [
+    pub const ALL: [BlendMode; 18] = [
         BlendMode::Normal,
         BlendMode::Add,
         BlendMode::Screen,
@@ -229,19 +460,18 @@ impl BlendMode {
         BlendMode::Overlay,
         BlendMode::SoftLight,
         BlendMode::Difference,
+        BlendMode::HardLight,
+        BlendMode::ColorDodge,
+        BlendMode::ColorBurn,
+        BlendMode::Exclusion,
+        BlendMode::Subtract,
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
     ];
     pub fn label(self) -> &'static str {
-        match self {
-            BlendMode::Normal => "Normal",
-            BlendMode::Add => "Add",
-            BlendMode::Screen => "Screen",
-            BlendMode::Lighten => "Lighten",
-            BlendMode::Multiply => "Multiply",
-            BlendMode::Darken => "Darken",
-            BlendMode::Overlay => "Overlay",
-            BlendMode::SoftLight => "Soft Light",
-            BlendMode::Difference => "Difference",
-        }
+        crate::comp::BLENDS[self as usize]
     }
 }
 
@@ -285,6 +515,7 @@ pub struct Clip {
     pub link: Id,
     #[serde(default)]
     pub params: Params,
+    /// Only read from old project files; the curves live in the grade's nodes.
     #[serde(default, skip_serializing_if = "no_curves")]
     pub curves: Curves,
     #[serde(default)]
@@ -308,6 +539,79 @@ pub struct Clip {
     pub markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grade: Grade,
+    /// The Compositing page's graph; it runs before the effects and the grade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<Arc<Comp>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_fx: Vec<AudioFx>,
+    /// The pitch follows the speed, as on a tape.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tape: bool,
+    /// The angle a multicam clip shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilize: Option<Stabilize>,
+    /// How frames between two source frames are made.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub between: Between,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom_move: Option<ZoomMove>,
+}
+
+/// Frames that lie between two frames of the source, in slow motion or at another rate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Between {
+    #[default]
+    Nearest,
+    Blend,
+    /// Follows the movement in the picture.
+    Flow,
+}
+
+impl Between {
+    pub const ALL: [Between; 3] = [Between::Nearest, Between::Blend, Between::Flow];
+    pub fn label(self) -> &'static str {
+        match self {
+            Between::Nearest => "Nearest",
+            Between::Blend => "Frame Blend",
+            Between::Flow => "Optical Flow",
+        }
+    }
+}
+
+/// The measured camera path of a clip and how much of it is taken out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stabilize {
+    /// Indexed by source frame; each step adds up all movement since the first.
+    pub path: Arc<Motion>,
+    /// 0 to 1: how strongly.
+    pub strength: f32,
+    /// Seconds of movement that are smoothed over; a locked camera when `lock` is set.
+    pub smooth: f32,
+    #[serde(default)]
+    pub lock: bool,
+    /// Zoom in until no border shows.
+    #[serde(default = "yes")]
+    pub fill: bool,
+}
+
+/// A slow move from one part of the picture to another (Dynamic Zoom).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ZoomMove {
+    /// Centre as a fraction of the frame, and width as a fraction of the frame's.
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    #[serde(default)]
+    pub ease: crate::anim::Interp,
+}
+
+impl Default for ZoomMove {
+    fn default() -> Self {
+        Self { from: [0.5, 0.5, 1.0], to: [0.5, 0.5, 0.75], ease: crate::anim::Interp::Linear }
+    }
 }
 
 impl Clip {
@@ -336,6 +640,14 @@ impl Clip {
             transition_out: None,
             markers: Vec::new(),
             color: None,
+            grade: Grade::default(),
+            comp: None,
+            audio_fx: Vec::new(),
+            tape: false,
+            angle: None,
+            stabilize: None,
+            between: Between::Nearest,
+            zoom_move: None,
         }
     }
 
@@ -354,12 +666,57 @@ impl Clip {
         }
     }
 
-    /// Source time covered by `frames` timeline frames.
+    pub fn nested_id(&self) -> Option<Id> {
+        match self.kind {
+            ClipKind::Nested { timeline } => Some(timeline),
+            _ => None,
+        }
+    }
+
+    /// The speed curve, when the clip has one. A reversed clip plays at one speed.
+    pub fn ramp(&self) -> Option<&crate::anim::Anim> {
+        self.params.anim(ParamId::Speed).filter(|_| !self.reverse)
+    }
+
+    /// Speed at a clip-local frame, 1 = as recorded.
+    pub fn speed_at(&self, local: f64) -> f64 {
+        self.speed * self.ramp().map_or(1.0, |r| r.at_f(local) / 100.0)
+    }
+
+    /// Source time from the clip's first frame to a clip-local position.
+    pub fn span_us_f(&self, x: f64, fps: Rational) -> f64 {
+        let frame_us = 1e6 * fps.den as f64 / fps.num as f64;
+        let Some(r) = self.ramp() else { return x * self.speed * frame_us };
+        // Sum of the speed over whole frames, then the rest. Outside the keys it is constant.
+        let sum = |from: f64, to: f64| -> f64 {
+            let (first, last) = match (r.keys.first(), r.keys.last()) {
+                (Some(a), Some(b)) => (a.frame as f64, b.frame as f64),
+                _ => return (to - from) * r.base / 100.0,
+            };
+            let mut total = 0.0;
+            let mut at = from;
+            if at < first {
+                let end = to.min(first);
+                total += (end - at) * r.at_f(first) / 100.0;
+                at = end;
+            }
+            while at < to.min(last) {
+                let next = (at.floor() + 1.0).min(to).min(last);
+                total += (next - at) * r.at_f((at + next) / 2.0) / 100.0;
+                at = next;
+            }
+            total + (to - at).max(0.0) * r.at_f(last) / 100.0
+        };
+        let v = if x >= 0.0 { sum(0.0, x) } else { -sum(x, 0.0) };
+        v * self.speed * frame_us
+    }
+
+    /// Source time covered by the first `frames` timeline frames.
     pub fn span_us(&self, frames: i64, fps: Rational) -> i64 {
-        if self.speed == 1.0 {
+        if self.speed == 1.0 && self.ramp().is_none() {
             fps.frames_to_us(frames)
         } else {
-            (fps.frames_to_us(frames) as f64 * self.speed).round() as i64
+            self.span_us_f(frames as f64, fps).round() as i64
         }
     }
 
@@ -370,9 +727,10 @@ impl Clip {
         self.source_in_us + self.span_us(x, fps)
     }
 
-    fn frames_in(&self, us: i64, fps: Rational) -> i64 {
+    /// Whole timeline frames that fit into a stretch of media at a speed.
+    fn frames_in(us: i64, speed: f64, fps: Rational) -> i64 {
         // A little tolerance, or rounding to microseconds would hide the last whole frame.
-        fps.us_to_frames(((us as f64) / self.speed) as i64 + 1).max(0)
+        fps.us_to_frames((us as f64 / speed) as i64 + 1).max(0)
     }
 
     /// Frames of media before the head and after the tail; `i64::MAX` when unlimited.
@@ -380,9 +738,18 @@ impl Clip {
         if self.source_duration_us == 0 {
             return (i64::MAX, i64::MAX);
         }
-        let low = self.frames_in(self.source_in_us, fps);
         let used = self.source_in_us + self.span_us(self.duration, fps);
-        let high = self.frames_in(self.source_duration_us - used, fps);
+        // Before the first and after the last key the speed stays what it is there.
+        let (first, last) = match self.ramp().map(|r| (r.keys.first(), r.keys.last())) {
+            Some((Some(a), Some(b))) if a.frame > 0 || b.frame > self.duration => {
+                // Keys beyond the ends would bend the handles; the slowest estimate is safe.
+                let top = self.ramp().unwrap().keys.iter().map(|k| k.value).fold(0.0, f64::max) / 100.0;
+                (self.speed * top, self.speed * top)
+            }
+            _ => (self.speed_at(-1.0), self.speed_at(self.duration as f64)),
+        };
+        let low = Self::frames_in(self.source_in_us, first, fps);
+        let high = Self::frames_in(self.source_duration_us - used, last, fps);
         if self.reverse { (high, low) } else { (low, high) }
     }
 
@@ -417,6 +784,16 @@ impl Clip {
         for e in &mut self.effects {
             e.values.iter_mut().for_each(|v| v.shift(by));
         }
+        for e in &mut self.audio_fx {
+            e.values.iter_mut().for_each(|v| v.shift(by));
+        }
+        if let ClipKind::Generator(g) = &mut self.kind {
+            g.values.iter_mut().for_each(|v| v.shift(by));
+        }
+        self.grade.shift(by);
+        if let Some(c) = &mut self.comp {
+            Arc::make_mut(c).shift(by);
+        }
         self.markers.iter_mut().for_each(|m| m.frame += by);
     }
 
@@ -440,6 +817,34 @@ impl Clip {
     pub fn is_animated(&self) -> bool {
         self.params.iter().any(|(_, a)| a.is_animated())
             || self.effects.iter().any(|e| e.values.iter().any(|a| a.is_animated()))
+            || self.grade.is_animated()
+            || self.comp.as_ref().is_some_and(|c| c.is_animated())
+    }
+
+    /// Whether the clip has a grade that shows.
+    pub fn is_graded(&self) -> bool {
+        !self.grade.is_neutral()
+    }
+
+    /// Brings data of older project files into today's form.
+    pub fn repair(&mut self) {
+        // Until format 2 a clip had a single set of grade values among its own.
+        let old = self.params.iter().any(|(p, _)| p.is_grade()) || !no_curves(&self.curves);
+        if old && self.grade.nodes.is_empty() {
+            let node = self.grade.node_mut(0);
+            node.params.copy_from(&self.params, |p| p.is_grade());
+            node.curves = std::mem::take(&mut self.curves);
+            self.params.copy_from(&Params::default(), |p| p.is_grade());
+        }
+        self.effects.iter_mut().for_each(Effect::repair);
+        self.audio_fx.iter_mut().for_each(AudioFx::repair);
+        self.grade.repair();
+        if let ClipKind::Generator(g) = &mut self.kind {
+            g.repair();
+        }
+        if let Some(c) = &mut self.comp {
+            Arc::make_mut(c).repair();
+        }
     }
 }
 
@@ -449,6 +854,18 @@ impl Clip {
 pub enum TrackKind {
     Video,
     Audio,
+    Subtitle,
+}
+
+impl TrackKind {
+    pub const ALL: [TrackKind; 3] = [TrackKind::Subtitle, TrackKind::Video, TrackKind::Audio];
+    pub fn label(self) -> &'static str {
+        match self {
+            TrackKind::Video => "Video",
+            TrackKind::Audio => "Audio",
+            TrackKind::Subtitle => "Subtitle",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -464,8 +881,16 @@ impl TrackRef {
     pub fn audio(index: usize) -> Self {
         Self { kind: TrackKind::Audio, index }
     }
+    pub fn subtitle(index: usize) -> Self {
+        Self { kind: TrackKind::Subtitle, index }
+    }
     pub fn label(self) -> String {
-        format!("{}{}", if self.kind == TrackKind::Video { "V" } else { "A" }, self.index + 1)
+        let letter = match self.kind {
+            TrackKind::Video => "V",
+            TrackKind::Audio => "A",
+            TrackKind::Subtitle => "ST",
+        };
+        format!("{letter}{}", self.index + 1)
     }
 }
 
@@ -495,6 +920,23 @@ pub struct Track {
     pub pan: f64,
     #[serde(default)]
     pub height: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fx: Vec<AudioFx>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+    /// The bus the track goes into; `None` = the main mix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Id>,
+    #[serde(default, skip_serializing_if = "Automation::is_empty")]
+    pub automation: Automation,
+    /// Voice-over is recorded onto this track.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub armed: bool,
+    /// Look of the captions on a subtitle track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<Box<Title>>,
     /// Sorted by start, never overlapping.
     #[serde(default)]
     pub clips: Vec<Arc<Clip>>,
@@ -514,6 +956,13 @@ impl Track {
             gain_db: 0.0,
             pan: 0.0,
             height: 0.0,
+            color: None,
+            fx: Vec::new(),
+            sends: Vec::new(),
+            output: None,
+            automation: Automation::new(),
+            armed: false,
+            style: None,
             clips: Vec::new(),
         }
     }
@@ -545,6 +994,24 @@ impl Track {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimelineKind {
+    #[default]
+    Normal,
+    /// Made from clips of another timeline.
+    Compound,
+    /// Each video track is a camera.
+    Multicam,
+}
+
+/// A line over the viewer. Horizontal ones lie at a height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub horizontal: bool,
+    /// Fraction of the frame.
+    pub at: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Timeline {
     pub id: Id,
@@ -558,6 +1025,27 @@ pub struct Timeline {
     /// Index 0 is V1, the bottom picture.
     pub video: Vec<Track>,
     pub audio: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitle: Vec<Track>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub kind: TimelineKind,
+    /// Timecode counts like a clock at 29.97 and 59.94 frames per second.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub drop_frame: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Bus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub master_fx: Vec<AudioFx>,
+    #[serde(default, skip_serializing_if = "Automation::is_empty")]
+    pub master_automation: Automation,
+    /// Lies over the finished picture.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grade: Grade,
+    /// Aspect ratio the output is masked to; 0 = none.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blanking: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Guide>,
     #[serde(default)]
     pub mark_in: Option<i64>,
     /// First frame after the marked range.
@@ -581,6 +1069,15 @@ impl Timeline {
             start_timecode: 3600 * fps.timecode_base(),
             video: Vec::new(),
             audio: Vec::new(),
+            subtitle: Vec::new(),
+            kind: TimelineKind::Normal,
+            drop_frame: false,
+            buses: Vec::new(),
+            master_fx: Vec::new(),
+            master_automation: Automation::new(),
+            grade: Grade::default(),
+            blanking: 0.0,
+            guides: Vec::new(),
             mark_in: None,
             mark_out: None,
             markers: Vec::new(),
@@ -605,6 +1102,7 @@ impl Timeline {
         match kind {
             TrackKind::Video => &self.video,
             TrackKind::Audio => &self.audio,
+            TrackKind::Subtitle => &self.subtitle,
         }
     }
 
@@ -612,6 +1110,7 @@ impl Timeline {
         match kind {
             TrackKind::Video => &mut self.video,
             TrackKind::Audio => &mut self.audio,
+            TrackKind::Subtitle => &mut self.subtitle,
         }
     }
 
@@ -627,11 +1126,30 @@ impl Timeline {
         (0..self.video.len())
             .map(TrackRef::video)
             .chain((0..self.audio.len()).map(TrackRef::audio))
+            .chain((0..self.subtitle.len()).map(TrackRef::subtitle))
             .collect()
     }
 
     pub fn all_tracks(&self) -> impl Iterator<Item = &Track> {
-        self.video.iter().chain(&self.audio)
+        self.video.iter().chain(&self.audio).chain(&self.subtitle)
+    }
+
+    pub fn all_tracks_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.video.iter_mut().chain(&mut self.audio).chain(&mut self.subtitle)
+    }
+
+    pub fn bus(&self, id: Id) -> Option<&Bus> {
+        self.buses.iter().find(|b| b.id == id)
+    }
+
+    /// Timecode of a frame, counted from the timeline's start.
+    pub fn timecode(&self, frame: i64) -> String {
+        crate::time::timecode_of(self.start_timecode + frame, self.fps, self.drop_frame)
+    }
+
+    /// A length as timecode.
+    pub fn length_text(&self, frames: i64) -> String {
+        crate::time::timecode_of(frames, self.fps, self.drop_frame)
     }
 
     pub fn clips(&self) -> impl Iterator<Item = &Arc<Clip>> {
@@ -678,18 +1196,15 @@ impl Timeline {
     pub fn track_name(&self, r: TrackRef) -> String {
         match self.track(r) {
             Some(t) if !t.name.is_empty() => t.name.clone(),
-            _ => format!(
-                "{} {}",
-                if r.kind == TrackKind::Video { "Video" } else { "Audio" },
-                r.index + 1
-            ),
+            _ => format!("{} {}", r.kind.label(), r.index + 1),
         }
     }
 }
 
 // ---- project ------------------------------------------------------------------------------
 
-pub const FORMAT: u32 = 1;
+/// 2: grades are nodes; nested timelines, subtitles, buses.
+pub const FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
@@ -701,6 +1216,8 @@ pub struct Project {
     pub timelines: Vec<Timeline>,
     #[serde(default)]
     pub active: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stills: Vec<Still>,
     pub next_id: Id,
 }
 
@@ -713,6 +1230,7 @@ impl Project {
             bins: Vec::new(),
             timelines: vec![Timeline::new(1, "Timeline 1", Rational::new(24, 1), 1920, 1080)],
             active: 0,
+            stills: Vec::new(),
             next_id: 2,
         }
     }
@@ -728,6 +1246,43 @@ impl Project {
 
     pub fn timeline_mut(&mut self) -> &mut Timeline {
         &mut self.timelines[self.active]
+    }
+
+    pub fn timeline_by_id(&self, id: Id) -> Option<&Timeline> {
+        self.timelines.iter().find(|t| t.id == id)
+    }
+
+    /// Whether a timeline shows another one, directly or through others.
+    pub fn reaches(&self, from: Id, to: Id) -> bool {
+        from == to
+            || self
+                .timeline_by_id(from)
+                .is_some_and(|t| t.clips().filter_map(|c| c.nested_id()).any(|n| self.reaches(n, to)))
+    }
+
+    /// The clips that place a timeline into the active one: picture and sound, linked.
+    pub fn make_nested(&self, timeline: Id, range: Option<(i64, i64)>) -> Vec<(TrackKind, Clip)> {
+        let Some(t) = self.timeline_by_id(timeline) else { return Vec::new() };
+        let parent = self.timeline();
+        if self.reaches(timeline, parent.id) || t.duration() < 1 {
+            return Vec::new();
+        }
+        let (a, b) = range.unwrap_or((0, t.duration()));
+        let len = parent.fps.us_to_frames_round(t.fps.frames_to_us(b - a)).max(1);
+        let mut c = Clip::new(ClipKind::Nested { timeline }, t.name.clone(), 0, len);
+        c.source_in_us = t.fps.frames_to_us(a);
+        c.source_duration_us = t.fps.frames_to_us(t.duration());
+        if t.kind == TimelineKind::Multicam {
+            c.angle = Some(0);
+        }
+        let mut out = Vec::new();
+        if t.video.iter().any(|t| !t.clips.is_empty()) {
+            out.push((TrackKind::Video, c.clone()));
+        }
+        if t.audio.iter().any(|t| !t.clips.is_empty()) {
+            out.push((TrackKind::Audio, c));
+        }
+        out
     }
 
     pub fn media_item(&self, id: Id) -> Option<&Arc<MediaItem>> {
@@ -775,7 +1330,9 @@ impl Project {
     }
 
     pub fn is_media_used(&self, id: Id) -> bool {
-        self.timelines.iter().any(|t| t.clips().any(|c| c.media_id() == Some(id)))
+        self.timelines.iter().any(|t| {
+            t.clips().any(|c| c.media_id() == Some(id) || c.comp.as_ref().is_some_and(|g| g.media().any(|m| m == id)))
+        })
     }
 
     /// Makes data from a file safe to work with: whatever breaks a rule is fixed or dropped.
@@ -787,6 +1344,18 @@ impl Project {
         self.active = self.active.min(self.timelines.len() - 1);
         for t in &mut self.timelines {
             t.repair_loaded();
+        }
+        // A timeline inside itself would never end.
+        for i in 0..self.timelines.len() {
+            let id = self.timelines[i].id;
+            let bad: Vec<Id> =
+                self.timelines[i].clips().filter_map(|c| c.nested_id()).filter(|n| self.reaches(*n, id)).collect();
+            for t in self.timelines[i].all_tracks_mut() {
+                t.clips.retain(|c| c.nested_id().is_none_or(|n| !bad.contains(&n)));
+            }
+        }
+        for s in &mut self.stills {
+            s.grade.repair();
         }
     }
 

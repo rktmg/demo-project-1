@@ -58,6 +58,10 @@ pub enum SourceEdit {
     Replace,
     PlaceOnTop,
     Append,
+    /// Changes the speed so that the source fills the marked range.
+    FitToFill,
+    /// Takes the place of the clip under the playhead (or the marked range) at its own length.
+    RippleOverwrite,
 }
 
 /// Copied clips with their tracks; starts are relative to the earliest one.
@@ -83,7 +87,7 @@ impl Timeline {
         if self.track(r).is_some_and(|t| t.locked) { Err(EditError::Locked) } else { Ok((r, i)) }
     }
 
-    fn put(&mut self, r: TrackRef, clip: Clip) -> EditResult {
+    pub(crate) fn put(&mut self, r: TrackRef, clip: Clip) -> EditResult {
         let t = self.open_track(r)?;
         let i = t.clips.partition_point(|c| c.start < clip.start);
         t.clips.insert(i, Arc::new(clip));
@@ -91,7 +95,7 @@ impl Timeline {
     }
 
     /// Empties `a..b` on one track, cutting clips at the ends of the range.
-    fn cut_range(&mut self, r: TrackRef, a: i64, b: i64) -> EditResult {
+    pub(crate) fn cut_range(&mut self, r: TrackRef, a: i64, b: i64) -> EditResult {
         if a >= b {
             return Ok(());
         }
@@ -189,7 +193,7 @@ impl Timeline {
         Ok(())
     }
 
-    fn take(&mut self, ids: &[Id]) -> EditResult<Vec<(TrackRef, Clip)>> {
+    pub(crate) fn take(&mut self, ids: &[Id]) -> EditResult<Vec<(TrackRef, Clip)>> {
         for id in ids {
             self.locate(*id)?;
         }
@@ -208,8 +212,9 @@ impl Timeline {
     }
 
     /// Restores the rules an operation may have bent: transitions that no longer fit get
-    /// shorter or go, and the halves of a cut linked pair become pairs of their own.
-    fn tidy(&mut self) {
+    /// shorter or go, and the halves of a cut linked pair become pairs of their own. Callers that
+    /// change a clip's timing by hand (its speed curve) call this afterwards.
+    pub fn tidy(&mut self) {
         self.tidy_links();
         for r in self.track_refs() {
             for i in 0..self.track(r).unwrap().clips.len() {
@@ -276,14 +281,19 @@ impl Timeline {
     }
 
     /// Longest transition that fits at an edge of clip `i`, whatever is there now.
-    fn transition_room(&self, r: TrackRef, i: usize, edge: Edge) -> i64 {
+    fn transition_room(&self, r: TrackRef, i: usize, edge: Edge, align: Alignment) -> i64 {
         let clips = &self.track(r).unwrap().clips;
         let c = &clips[i];
         let cut = |l: usize, r: usize| {
             let (left, right) = (&clips[l], &clips[r]);
             let before = (left.duration - self.head_use(clips, l)).min(right.handles(self.fps).0);
             let after = (right.duration - self.tail_use(clips, r)).min(left.handles(self.fps).1);
-            (before.saturating_mul(2).saturating_add(1)).min(after.saturating_mul(2)).max(0)
+            match align {
+                Alignment::Center => before.saturating_mul(2).saturating_add(1).min(after.saturating_mul(2)),
+                Alignment::Start => after,
+                Alignment::End => before,
+            }
+            .max(0)
         };
         match edge {
             Edge::Start if i > 0 && clips[i - 1].end() == c.start => cut(i - 1, i),
@@ -297,7 +307,7 @@ impl Timeline {
         let clips = &self.track(r).unwrap().clips;
         let touches_next = clips.get(i + 1).is_some_and(|n| n.start == clips[i].end());
         if let Some(t) = clips[i].transition_in {
-            let room = self.transition_room(r, i, Edge::Start);
+            let room = self.transition_room(r, i, Edge::Start, t.align);
             if room < t.duration {
                 let new = (room >= 2).then_some(Transition { duration: room, ..t });
                 Arc::make_mut(&mut self.track_mut(r).unwrap().clips[i]).transition_in = new;
@@ -312,7 +322,7 @@ impl Timeline {
                 Arc::make_mut(&mut clips[i + 1]).transition_in = Some(t);
             }
         } else {
-            let room = self.transition_room(r, i, Edge::End);
+            let room = self.transition_room(r, i, Edge::End, t.align);
             if room < t.duration {
                 let new = (room >= 2).then_some(Transition { duration: room, ..t });
                 Arc::make_mut(&mut self.track_mut(r).unwrap().clips[i]).transition_out = new;
@@ -353,15 +363,38 @@ impl Timeline {
         clips.retain(|(k, _)| match k {
             TrackKind::Video => video_target.is_some(),
             TrackKind::Audio => audio_target.is_some(),
+            TrackKind::Subtitle => true,
         });
         let Some(mut len) = clips.iter().map(|c| c.1.duration).max() else {
             return Err(EditError::NoTrack);
         };
         let target = |k: TrackKind| TrackRef {
             kind: k,
-            index: if k == TrackKind::Video { video_target } else { audio_target }.unwrap_or(0),
+            index: match k {
+                TrackKind::Video => video_target,
+                TrackKind::Audio => audio_target,
+                TrackKind::Subtitle => None,
+            }
+            .unwrap_or(0),
         };
         let mut at = playhead.max(0);
+        if mode == SourceEdit::RippleOverwrite {
+            let (a, b) = match self.marked_range() {
+                Some(r) => r,
+                None => clips
+                    .iter()
+                    .find_map(|(k, _)| self.track(target(*k))?.clip_at(playhead))
+                    .map(|c| (c.start, c.end()))
+                    .ok_or(EditError::NoSuchClip)?,
+            };
+            let on: Vec<TrackRef> = clips.iter().map(|c| target(c.0)).collect();
+            for r in &on {
+                self.cut_range(*r, a, b)?;
+            }
+            self.close_range(a, b, &on)?;
+            (self.mark_in, self.mark_out) = (None, None);
+            return self.source_edit(clips, SourceEdit::Insert, video_target, audio_target, a);
+        }
         match mode {
             SourceEdit::Append => at = self.duration(),
             SourceEdit::Replace => {
@@ -376,6 +409,14 @@ impl Timeline {
                 } else {
                     len = old.duration;
                 }
+            }
+            SourceEdit::FitToFill => {
+                let (a, b) = self.marked_range().ok_or(EditError::NoRange)?;
+                for (_, c) in clips.iter_mut().filter(|c| c.1.source_duration_us > 0) {
+                    c.speed = (c.speed * c.duration as f64 / (b - a) as f64).clamp(0.01, 100.0);
+                    c.duration = b - a;
+                }
+                (at, len) = (a, b - a);
             }
             _ => match (self.mark_in, self.mark_out) {
                 (Some(a), Some(b)) if a < b => {
@@ -635,7 +676,7 @@ impl Timeline {
         self.overwrite(clips)
     }
 
-    fn fresh_link(&mut self, old: Id, seen: &mut Vec<(Id, Id)>) -> Id {
+    pub(crate) fn fresh_link(&mut self, old: Id, seen: &mut Vec<(Id, Id)>) -> Id {
         if old == 0 {
             return 0;
         }
@@ -780,10 +821,10 @@ impl Timeline {
             if c.source_duration_us == 0 {
                 continue;
             }
-            let (head, tail) = c.handles(fps);
-            let (low, high) = if c.reverse { (tail, head) } else { (head, tail) };
-            lo = lo.max(-low);
-            hi = hi.min(high);
+            let used = c.source_in_us + c.span_us(c.duration, fps);
+            let whole = |us: i64| fps.us_to_frames((us.max(0) as f64 / c.speed) as i64 + 1).max(0);
+            lo = lo.max(-whole(c.source_in_us));
+            hi = hi.min(whole(c.source_duration_us - used));
         }
         if lo == i64::MIN {
             return Ok(0);
@@ -792,7 +833,9 @@ impl Timeline {
         for id in ids {
             let c = self.clip_mut(*id).unwrap();
             if c.source_duration_us > 0 {
-                c.source_in_us = (c.source_in_us + c.span_us(d, fps)).max(0);
+                // A speed curve stays with the clip; the media moves under it.
+                let by = (fps.frames_to_us(d) as f64 * c.speed).round() as i64;
+                c.source_in_us = (c.source_in_us + by).max(0);
             }
         }
         self.tidy();
@@ -906,6 +949,76 @@ impl Timeline {
         Ok(())
     }
 
+    /// Changes places with the neighbour on the same track; the gap between them stays.
+    pub fn swap_with(&mut self, id: Id, next: bool) -> EditResult {
+        let (r, i) = self.locate(id)?;
+        let clips = &mut self.track_mut(r).unwrap().clips;
+        let j = if next { i + 1 } else { i.wrapping_sub(1) };
+        if j >= clips.len() {
+            return Err(EditError::NotAdjacent);
+        }
+        let (a, b) = (i.min(j), i.max(j));
+        let gap = clips[b].start - clips[a].end();
+        let (start, len_b) = (clips[a].start, clips[b].duration);
+        Arc::make_mut(&mut clips[b]).start = start;
+        Arc::make_mut(&mut clips[a]).start = start + len_b + gap;
+        clips.swap(a, b);
+        self.tidy();
+        Ok(())
+    }
+
+    /// Counts the same moments in another frame rate.
+    pub fn set_fps(&mut self, new: Rational) {
+        let old = self.fps;
+        if old == new || !new.is_valid() {
+            return;
+        }
+        let to = |f: i64| new.us_to_frames_round(old.frames_to_us(f));
+        let anim = |a: &mut crate::Anim| {
+            a.keys.iter_mut().for_each(|k| k.frame = to(k.frame));
+            a.keys.dedup_by_key(|k| k.frame);
+        };
+        self.fps = new;
+        for t in self.video.iter_mut().chain(&mut self.audio).chain(&mut self.subtitle) {
+            t.automation.values_mut().for_each(anim);
+            let mut end = 0;
+            for c in &mut t.clips {
+                let c = Arc::make_mut(c);
+                let (a, b) = (to(c.start).max(end), to(c.end()));
+                (c.start, c.duration) = (a, (b - a).max(1));
+                (c.fade_in, c.fade_out) = (to(c.fade_in), to(c.fade_out));
+                for t in [&mut c.transition_in, &mut c.transition_out].into_iter().flatten() {
+                    t.duration = to(t.duration).max(2);
+                }
+                c.params.each_mut(anim);
+                c.effects.iter_mut().flat_map(|e| &mut e.values).for_each(anim);
+                c.audio_fx.iter_mut().flat_map(|e| &mut e.values).for_each(anim);
+                for n in &mut c.grade.nodes {
+                    n.params.each_mut(anim);
+                    n.windows.iter_mut().flat_map(|w| &mut w.values).for_each(anim);
+                }
+                c.markers.iter_mut().for_each(|m| m.frame = to(m.frame));
+                if c.source_duration_us > 0 {
+                    // Rounding must not reach past the media.
+                    let room = c.source_duration_us - c.source_in_us;
+                    while c.duration > 1 && c.span_us(c.duration, new) > room + new.frames_to_us(1) / 2 {
+                        c.duration -= 1;
+                    }
+                    let over = c.source_in_us + c.span_us(c.duration, new) - c.source_duration_us;
+                    c.source_in_us = (c.source_in_us - over.max(0)).max(0);
+                }
+                c.limit_fades();
+                end = c.end();
+            }
+        }
+        self.markers.iter_mut().for_each(|m| m.frame = to(m.frame));
+        self.mark_in = self.mark_in.map(to);
+        self.mark_out = self.mark_out.map(to);
+        self.start_timecode = self.start_timecode / old.timecode_base() * new.timecode_base();
+        self.drop_frame &= crate::time::can_drop(new);
+        self.tidy();
+    }
+
     // ---- transitions ----
 
     /// Adds or replaces the transition at an edge. The length is cut to what fits.
@@ -918,15 +1031,29 @@ impl Timeline {
     ) -> EditResult<Id> {
         let (r, i) = self.locate(id)?;
         let kind = match r.kind {
-            TrackKind::Audio => TransitionKind::CrossFade,
-            TrackKind::Video if kind == TransitionKind::CrossFade => TransitionKind::CrossDissolve,
+            TrackKind::Subtitle => return Err(EditError::BadValue),
+            TrackKind::Audio if !kind.is_audio() => TransitionKind::CrossFade,
+            TrackKind::Video if kind.is_audio() => TransitionKind::CrossDissolve,
             _ => kind,
         };
-        let room = self.transition_room(r, i, edge);
-        if room < 2 {
+        // A changed length or kind keeps the other settings.
+        let c = &self.track(r).unwrap().clips;
+        let owner = match edge {
+            Edge::Start => c[i].transition_in,
+            Edge::End => match c.get(i + 1) {
+                Some(n) if n.start == c[i].end() => n.transition_in,
+                _ => c[i].transition_out,
+            },
+        };
+        let (align, reverse) = owner.map_or((Alignment::Center, false), |o| (o.align, o.reverse));
+        // Media may reach past the cut on one side only: then the transition goes there.
+        let ways = [align, Alignment::Center, Alignment::Start, Alignment::End];
+        let Some((align, room)) =
+            ways.into_iter().map(|a| (a, self.transition_room(r, i, edge, a))).find(|w| w.1 >= 2)
+        else {
             return Err(EditError::NoHandles);
-        }
-        let t = Some(Transition { kind, duration: duration.clamp(2, room) });
+        };
+        let t = Some(Transition { kind, duration: duration.clamp(2, room), align, reverse });
         let clips = &mut self.track_mut(r).unwrap().clips;
         let cut_after = clips.get(i + 1).is_some_and(|n| n.start == clips[i].end());
         let owner = match edge {
@@ -939,6 +1066,18 @@ impl Timeline {
         };
         Arc::make_mut(&mut clips[owner]).transition_in = t;
         Ok(clips[owner].id)
+    }
+
+    pub fn align_transition(&mut self, id: Id, align: Alignment) -> EditResult {
+        let (r, i) = self.locate(id)?;
+        let t = self.track(r).unwrap().clips[i].transition_in.ok_or(EditError::NoSuchClip)?;
+        let room = self.transition_room(r, i, Edge::Start, align);
+        if room < 2 {
+            return Err(EditError::NoHandles);
+        }
+        let t = Transition { align, duration: t.duration.min(room), ..t };
+        self.clip_mut(id).unwrap().transition_in = Some(t);
+        Ok(())
     }
 
     pub fn remove_transition(&mut self, id: Id, edge: Edge) -> EditResult {
@@ -1027,7 +1166,7 @@ impl Timeline {
 
     pub fn delete_track(&mut self, r: TrackRef) -> EditResult {
         self.open_track(r)?;
-        if self.tracks(r.kind).len() < 2 {
+        if self.tracks(r.kind).len() < 2 && r.kind != TrackKind::Subtitle {
             return Err(EditError::LastTrack);
         }
         self.tracks_mut(r.kind).remove(r.index);
@@ -1130,7 +1269,7 @@ impl Timeline {
                     return Err(format!("{at}: fades {} {}", c.fade_in, c.fade_out));
                 }
                 for (e, tr) in [(Edge::Start, c.transition_in), (Edge::End, c.transition_out)] {
-                    if tr.is_some_and(|x| x.duration > self.transition_room(r, i, e)) {
+                    if tr.is_some_and(|x| x.duration > self.transition_room(r, i, e, x.align)) {
                         return Err(format!("{at}: transition too long"));
                     }
                 }
@@ -1156,7 +1295,8 @@ impl Timeline {
         let fps = self.fps;
         let mut seen = std::collections::HashSet::new();
         let mut next = self.next_id;
-        for t in self.video.iter_mut().chain(&mut self.audio) {
+        for t in self.video.iter_mut().chain(&mut self.audio).chain(&mut self.subtitle) {
+            t.fx.iter_mut().for_each(|f| f.repair());
             t.clips.sort_by_key(|c| c.start);
             let mut end = 0;
             t.clips.retain_mut(|c| {
@@ -1179,7 +1319,7 @@ impl Timeline {
                     seen.insert(next);
                     next += 1;
                 }
-                c.effects.iter_mut().for_each(|e| e.repair());
+                c.repair();
                 c.limit_fades();
                 let ok = c.duration >= 1 && c.start >= end;
                 if ok {
@@ -1188,7 +1328,9 @@ impl Timeline {
                 ok
             });
         }
-        self.next_id = next;
+        self.next_id = next.max(self.buses.iter().map(|b| b.id + 1).max().unwrap_or(0));
+        self.grade.repair();
+        self.master_fx.iter_mut().chain(self.buses.iter_mut().flat_map(|b| &mut b.fx)).for_each(|f| f.repair());
         self.markers.sort_by_key(|m| m.frame);
         self.tidy();
     }

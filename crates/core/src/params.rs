@@ -12,8 +12,11 @@ pub enum ParamGroup {
     Crop,
     Composite,
     Audio,
+    Time,
     Primaries,
+    Log,
     Adjust,
+    Detail,
 }
 
 macro_rules! params {
@@ -57,6 +60,8 @@ params! {
     Opacity Composite "Opacity" 0.0 100.0 100.0 0.5 "%";
     Volume Audio "Volume" -96.0 24.0 0.0 0.1 "dB";
     Pan Audio "Pan" -1.0 1.0 0.0 0.01 "";
+    Pitch Audio "Pitch" -24.0 24.0 0.0 0.05 "st";
+    Speed Time "Speed" 5.0 1000.0 100.0 0.5 "%";
     LiftR Primaries "Lift R" -1.0 1.0 0.0 0.002 "";
     LiftG Primaries "Lift G" -1.0 1.0 0.0 0.002 "";
     LiftB Primaries "Lift B" -1.0 1.0 0.0 0.002 "";
@@ -73,6 +78,20 @@ params! {
     OffsetG Primaries "Offset G" -1.0 1.0 0.0 0.002 "";
     OffsetB Primaries "Offset B" -1.0 1.0 0.0 0.002 "";
     OffsetY Primaries "Offset" -1.0 1.0 0.0 0.002 "";
+    ShadowR Log "Shadow R" -1.0 1.0 0.0 0.002 "";
+    ShadowG Log "Shadow G" -1.0 1.0 0.0 0.002 "";
+    ShadowB Log "Shadow B" -1.0 1.0 0.0 0.002 "";
+    ShadowY Log "Shadow" -1.0 1.0 0.0 0.002 "";
+    MidR Log "Midtone R" -1.0 1.0 0.0 0.002 "";
+    MidG Log "Midtone G" -1.0 1.0 0.0 0.002 "";
+    MidB Log "Midtone B" -1.0 1.0 0.0 0.002 "";
+    MidY Log "Midtone" -1.0 1.0 0.0 0.002 "";
+    HighR Log "Highlight R" -1.0 1.0 0.0 0.002 "";
+    HighG Log "Highlight G" -1.0 1.0 0.0 0.002 "";
+    HighB Log "Highlight B" -1.0 1.0 0.0 0.002 "";
+    HighY Log "Highlight" -1.0 1.0 0.0 0.002 "";
+    LowRange Log "Low Range" 0.0 1.0 0.33 0.002 "";
+    HighRange Log "High Range" 0.0 1.0 0.55 0.002 "";
     Temperature Adjust "Temperature" -100.0 100.0 0.0 0.5 "";
     Tint Adjust "Tint" -100.0 100.0 0.0 0.5 "";
     Contrast Adjust "Contrast" 0.0 3.0 1.0 0.005 "";
@@ -81,11 +100,17 @@ params! {
     Hue Adjust "Hue" -180.0 180.0 0.0 0.5 "°";
     Shadows Adjust "Shadows" -100.0 100.0 0.0 0.5 "";
     Highlights Adjust "Highlights" -100.0 100.0 0.0 0.5 "";
+    Boost Adjust "Color Boost" -100.0 100.0 0.0 0.5 "";
+    MidDetail Detail "Midtone Detail" -100.0 100.0 0.0 0.5 "";
+    Soften Detail "Blur" 0.0 100.0 0.0 0.25 "";
+    Crisp Detail "Sharpen" 0.0 100.0 0.0 0.25 "";
+    KeyGain Detail "Key Output" 0.0 1.0 1.0 0.005 "";
 }
 
 impl ParamId {
     pub fn is_grade(self) -> bool {
-        matches!(self.info().group, ParamGroup::Primaries | ParamGroup::Adjust)
+        use ParamGroup::*;
+        matches!(self.info().group, Primaries | Log | Adjust | Detail)
     }
 }
 
@@ -130,12 +155,20 @@ impl Params {
         self.modify(id, |a| a.set_value(frame, value.clamp(i.min, i.max)));
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn reset(&mut self, id: ParamId) {
         self.0.remove(&id);
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (ParamId, &Anim)> {
         self.0.iter().map(|(k, v)| (*k, v))
+    }
+
+    pub fn each_mut(&mut self, f: impl FnMut(&mut Anim)) {
+        self.0.values_mut().for_each(f);
     }
 
     pub fn shift_keys(&mut self, by: i64) {

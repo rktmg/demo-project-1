@@ -172,6 +172,7 @@ impl Document {
         }
         let mut p: Project =
             serde_json::from_value(head).map_err(|e| format!("Damaged project file: {e}"))?;
+        p.format = FORMAT;
         p.repair();
         p.relocate(path);
         let mut d = Self::new(p);

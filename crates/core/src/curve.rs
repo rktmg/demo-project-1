@@ -20,6 +20,38 @@ impl Curve {
         self.points.iter().all(|p| (p.0 - p.1).abs() < 1e-6)
     }
 
+    /// A curve with no effect for the hue curves: a line at the middle.
+    pub fn flat() -> Self {
+        Self { points: vec![(0.0, 0.5), (1.0, 0.5)] }
+    }
+
+    pub fn is_flat(&self) -> bool {
+        self.points.iter().all(|p| (p.1 - 0.5).abs() < 1e-6)
+    }
+
+    /// Like `eval`, but the right end continues at the left one, as hues do.
+    pub fn eval_round(&self, x: f32) -> f32 {
+        let p = &self.points;
+        if p.is_empty() {
+            return 0.5;
+        }
+        // Points at both ends of the axis are the same hue; the first one counts.
+        let inner: Vec<_> = p.iter().copied().filter(|q| q.0 < 0.9999).collect();
+        let (first, last) = (inner[0], inner[inner.len() - 1]);
+        let mut points = Vec::with_capacity(inner.len() + 4);
+        if inner.len() > 1 {
+            let q = inner[inner.len() - 2];
+            points.push((q.0 - 1.0, q.1));
+        }
+        points.push((last.0 - 1.0, last.1));
+        points.extend(&inner);
+        points.push((first.0 + 1.0, first.1));
+        if inner.len() > 1 {
+            points.push((inner[1].0 + 1.0, inner[1].1));
+        }
+        Curve { points }.eval(x.rem_euclid(1.0))
+    }
+
     /// Adds a point and returns its index. Points keep a small distance in x.
     pub fn insert(&mut self, x: f32, y: f32) -> usize {
         let (x, y) = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
@@ -107,5 +139,15 @@ mod tests {
             last = y;
         }
         assert!((c.eval(0.25) - 0.05).abs() < 1e-5);
+    }
+
+    #[test]
+    fn hue_curves_meet_at_red() {
+        let mut c = Curve::flat();
+        assert!(c.is_flat() && c.eval_round(0.3) == 0.5);
+        c.insert(0.95, 0.9);
+        c.insert(0.4, 0.5);
+        assert!((c.eval_round(0.0001) - c.eval_round(0.9999)).abs() < 0.01);
+        assert!((c.eval_round(0.95) - 0.9).abs() < 1e-5);
     }
 }

@@ -3,13 +3,20 @@
 //! no media decoding, no user interface: everything here is plain data and pure functions.
 
 pub mod anim;
+pub mod audiofx;
+pub mod colorspace;
+pub mod comp;
 pub mod curve;
 pub mod document;
 pub mod edit;
 pub mod effects;
 pub mod eval;
+pub mod grade;
 pub mod model;
+pub mod nest;
 pub mod params;
+pub mod path;
+pub mod subtitles;
 pub mod time;
 
 /// The application's name, in one place. "Kinoklip" itself is reserved by its own licence and
@@ -19,9 +26,14 @@ pub const APP_NAME: &str = "YamAarCut";
 pub const PROJECT_EXT: &str = "yacut";
 
 pub use anim::{Anim, Interp, Key};
+pub use audiofx::{AudioFx, AudioFxKind, Auto, Automation, Bus, PluginRef, Send};
+pub use comp::{Comp, CompNode, NodeKind, Port};
+pub use curve::Curve;
 pub use document::Document;
 pub use edit::{Edge, EditError, EditResult};
-pub use effects::{Effect, EffectKind};
+pub use effects::{Control, Effect, EffectGroup, EffectKind, EffectParam, Generator, GeneratorKind};
+pub use grade::{Grade, GradeNode, HueCurve, Join, Lut, Qualifier, Still, Window, WindowShape, WindowValue};
 pub use model::*;
 pub use params::{ParamGroup, ParamId, Params};
+pub use path::{AnimPath, Motion, PathPoint, Step};
 pub use time::Rational;

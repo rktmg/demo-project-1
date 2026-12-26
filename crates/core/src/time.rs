@@ -74,6 +74,41 @@ pub fn timecode(frame: i64, fps: Rational) -> String {
     format!("{sign}{:02}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, f % base)
 }
 
+/// Drop-frame counting exists for 29.97 and 59.94 only: two (four) frame numbers are left out at
+/// the start of every minute but each tenth, so the count keeps up with the clock.
+pub fn can_drop(fps: Rational) -> bool {
+    fps.den == 1001 && (fps.num == 30_000 || fps.num == 60_000)
+}
+
+/// Timecode, with `;` before the frames when it drops.
+pub fn timecode_of(frame: i64, fps: Rational, drop: bool) -> String {
+    if !drop || !can_drop(fps) {
+        return timecode(frame, fps);
+    }
+    let base = fps.timecode_base();
+    let skip = base / 15;
+    let (per_minute, per_ten) = (base * 60 - skip, base * 600 - 9 * skip);
+    let f = frame.abs();
+    let (tens, rest) = (f / per_ten, f % per_ten);
+    let minutes = if rest < base * 60 { 0 } else { (rest - base * 60) / per_minute + 1 };
+    let number = f + 9 * skip * tens + skip * minutes;
+    let mut t = timecode(if frame < 0 { -number } else { number }, fps);
+    let at = t.rfind(':').unwrap();
+    t.replace_range(at..at + 1, ";");
+    t
+}
+
+/// The frame a timecode names.
+pub fn parse_timecode_of(text: &str, fps: Rational, drop: bool) -> Option<i64> {
+    let number = parse_timecode(text, fps)?;
+    if !drop || !can_drop(fps) {
+        return Some(number);
+    }
+    let base = fps.timecode_base();
+    let minutes = number / (base * 60);
+    Some(number - base / 15 * (minutes - minutes / 10))
+}
+
 /// Reads `HH:MM:SS:FF`, or bare digits that fill the fields from the right ("1000" is ten
 /// seconds).
 pub fn parse_timecode(text: &str, fps: Rational) -> Option<i64> {
@@ -138,5 +173,21 @@ mod tests {
         assert_eq!(parse_timecode("1000", r), Some(250));
         assert_eq!(parse_timecode("abc", r), None);
         assert_eq!(parse_timecode("", r), None);
+    }
+
+    #[test]
+    fn drop_frame_keeps_up_with_the_clock() {
+        let r = Rational::new(30000, 1001);
+        assert_eq!(timecode_of(1799, r, true), "00:00:59;29");
+        assert_eq!(timecode_of(1800, r, true), "00:01:00;02");
+        // One hour of 29.97 is 107892 frames.
+        assert_eq!(timecode_of(107_892, r, true), "01:00:00;00");
+        for r in [r, Rational::new(60000, 1001)] {
+            for f in (0..300_000).step_by(37).chain(17_970..18_010) {
+                let t = timecode_of(f, r, true);
+                assert_eq!(parse_timecode_of(&t, r, true), Some(f), "{t}");
+            }
+        }
+        assert_eq!(timecode_of(1800, Rational::new(30, 1), true), "00:01:00:00");
     }
 }
