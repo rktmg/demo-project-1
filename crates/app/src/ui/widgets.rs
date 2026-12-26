@@ -365,20 +365,20 @@ pub fn sized_icon(ui: &mut Ui, icon: Icon, on: bool, tip: &str, size: f32) -> Re
     let tip = tr(tip);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, tip));
     let back = if resp.is_pointer_button_down_on() {
-        ACCENT_DARK
+        th().accent_dark
     } else if on {
-        Color32::from_rgb(44, 66, 102)
+        th().accent.lerp_to_gamma(th().header, 0.66)
     } else if resp.hovered() {
-        HOVER
+        th().hover
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(r, 4.0, back);
     let c = match (enabled, on, resp.hovered()) {
-        (false, ..) => Color32::from_gray(80),
-        (_, true, _) => Color32::from_rgb(140, 188, 255),
-        (_, _, true) => BRIGHT,
-        _ => TEXT,
+        (false, ..) => th().gray(80),
+        (_, true, _) => th().accent.lerp_to_gamma(th().bright, 0.4),
+        (_, _, true) => th().bright,
+        _ => th().text,
     };
     draw_icon(ui.painter(), r.shrink(size * 0.17), icon, c);
     resp.on_hover_text(tip)
@@ -392,10 +392,10 @@ pub fn fit_text(p: &egui::Painter, text: &str, font: FontId, color: Color32, wid
 }
 
 pub fn panel_title(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
-    egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
+    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.set_min_height(22.0);
-            ui.label(egui::RichText::new(tr(title)).strong().color(BRIGHT));
+            ui.label(egui::RichText::new(tr(title)).strong().color(th().bright));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
         });
     });
@@ -417,16 +417,16 @@ impl Named for Response {
 pub fn tab(ui: &mut Ui, text: &str, on: bool) -> Response {
     let text = tr(text);
     let font = FontId::proportional(12.5);
-    let g = ui.painter().layout_no_wrap(text.into(), font, if on { BRIGHT } else { DIM });
+    let g = ui.painter().layout_no_wrap(text.into(), font, if on { th().bright } else { th().dim });
     let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0, 10.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
     if resp.hovered() && !on {
-        ui.painter().rect_filled(r, 4.0, HOVER);
+        ui.painter().rect_filled(r, 4.0, th().hover);
     }
-    ui.painter().galley(r.min + vec2(8.0, 5.0), g, TEXT);
+    ui.painter().galley(r.min + vec2(8.0, 5.0), g, th().text);
     if on {
         let y = r.bottom() - 1.0;
-        ui.painter().hline(r.left() + 6.0..=r.right() - 6.0, y, Stroke::new(2.0, ACCENT));
+        ui.painter().hline(r.left() + 6.0..=r.right() - 6.0, y, Stroke::new(2.0, th().accent));
     }
     resp
 }
@@ -494,13 +494,13 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
         let c = r.center();
         let d = [c + vec2(0.0, -4.5), c + vec2(4.5, 0.0), c + vec2(0.0, 4.5), c + vec2(-4.5, 0.0)].to_vec();
         let color = if row.frame.is_none() {
-            Color32::from_gray(60)
+            th().gray(60)
         } else if a.is_animated() {
-            SELECTED
+            th().selected
         } else if resp.hovered() {
-            TEXT
+            th().text
         } else {
-            Color32::from_gray(100)
+            th().gray(100)
         };
         if here.is_some() {
             ui.painter().add(Shape::convex_polygon(d, color, Stroke::NONE));
@@ -542,13 +542,13 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
 pub fn name(ui: &mut Ui, text: &str) {
     let text = tr(text);
     let (r, _) = ui.allocate_exact_size(vec2(84.0, 18.0), Sense::hover());
-    let g = fit_text(ui.painter(), text, FontId::proportional(12.0), DIM, r.width());
-    ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, DIM);
+    let g = fit_text(ui.painter(), text, FontId::proportional(12.0), th().dim, r.width());
+    ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, th().dim);
 }
 
 /// A section that folds; the body gets the full width.
 pub fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
-    let head = egui::RichText::new(tr(title)).strong().color(TEXT);
+    let head = egui::RichText::new(tr(title)).strong().color(th().text);
     egui::CollapsingHeader::new(head).default_open(true).show_unindented(ui, |ui| {
         ui.add_space(2.0);
         body(ui);
@@ -601,13 +601,13 @@ pub fn wheel(ui: &mut Ui, size: f32, at: (f32, f32), id: &str) -> (Option<(f32, 
             mesh.add_triangle(k + 1, k + 2, k + 3);
         }
     }
-    p.circle_filled(c, rad - 6.0, FIELD);
+    p.circle_filled(c, rad - 6.0, th().field);
     p.add(Shape::mesh(mesh));
     let inner = rad - 7.0;
-    p.hline(c.x - inner..=c.x + inner, c.y, Stroke::new(1.0, Color32::from_gray(48)));
-    p.vline(c.x, c.y - inner..=c.y + inner, Stroke::new(1.0, Color32::from_gray(48)));
+    p.hline(c.x - inner..=c.x + inner, c.y, Stroke::new(1.0, th().gray(48)));
+    p.vline(c.x, c.y - inner..=c.y + inner, Stroke::new(1.0, th().gray(48)));
     let dot = c + vec2(at.0, at.1) * inner;
-    p.circle(dot, 4.5, Color32::from_gray(30), Stroke::new(1.6, BRIGHT));
+    p.circle(dot, 4.5, th().gray(30), Stroke::new(1.6, th().bright));
     let mut out = None;
     if resp.dragged() {
         // Fine movement: the dot goes a third as far as the mouse.

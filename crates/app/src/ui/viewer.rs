@@ -23,7 +23,7 @@ pub fn pair(app: &mut App, ui: &mut Ui) {
     let right = Rect::from_min_max(pos2(mid + 1.0, r.min.y), r.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| one(app, ui, Viewer::Source));
     ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| timeline(app, ui));
-    ui.painter().vline(mid, r.y_range(), Stroke::new(2.0, LINE));
+    ui.painter().vline(mid, r.y_range(), Stroke::new(2.0, th().line));
 }
 
 pub fn timeline(app: &mut App, ui: &mut Ui) {
@@ -92,8 +92,8 @@ fn one(app: &mut App, ui: &mut Ui, which: Viewer) {
 
 fn head(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, active: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, HEADER);
-    let c = if active { BRIGHT } else { DIM };
+    ui.painter().rect_filled(r, 0.0, th().header);
+    let c = if active { th().bright } else { th().dim };
     let title = if which == Viewer::Source { format!("Source: {}", i.name) } else { i.name.clone() };
     let g = fit_text(ui.painter(), &title, FontId::proportional(13.0), c, r.width() - 230.0);
     let at = pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0);
@@ -108,7 +108,7 @@ fn head(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, active: bool) {
     let edit = egui::TextEdit::singleline(&mut shown)
         .id(id.with("edit"))
         .font(FontId::monospace(12.5))
-        .text_color(BRIGHT)
+        .text_color(th().bright)
         .frame(egui::Frame::NONE)
         .align(Align2::RIGHT_CENTER);
     let resp = ui.put(field, edit).named("Timecode");
@@ -190,8 +190,8 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         return;
     }
     if resp.dnd_hover_payload::<Payload>().is_some() {
-        outline(ui.painter(), r, ACCENT, 2.0);
-        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, "Overwrite at the playhead", 18.0, BRIGHT);
+        outline(ui.painter(), r, th().accent, 2.0);
+        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, "Overwrite at the playhead", 18.0, th().bright);
     }
     if let Some(p) = resp.dnd_release_payload::<Payload>() {
         match (*p).clone() {
@@ -219,7 +219,7 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         } else {
             "Drag a clip from the Media Pool to the timeline"
         };
-        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, DIM);
+        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, th().dim);
     }
 }
 
@@ -233,7 +233,7 @@ fn wipe(app: &mut App, ui: &mut Ui, r: Rect) {
     let uv = Rect::from_min_max(pos2(0.0, 0.0), if upright { pos2(at, 1.0) } else { pos2(1.0, at) });
     ui.painter().image(id, part, uv, Color32::WHITE);
     let line = if upright { [edge - vec2(0.0, r.height()), edge] } else { [edge - vec2(r.width(), 0.0), edge] };
-    ui.painter().line_segment(line, Stroke::new(1.5, BRIGHT));
+    ui.painter().line_segment(line, Stroke::new(1.5, th().bright));
     let grip = ui.interact(Rect::from_two_pos(line[0], line[1]).expand(6.0), ui.scope_id().with("wipe"), Sense::click_and_drag());
     if let (true, Some(m)) = (grip.dragged(), grip.interact_pointer_pos()) {
         let new = if upright { (m.x - r.left()) / r.width() } else { (m.y - r.top()) / r.height() };
@@ -258,7 +258,7 @@ fn transform_box(app: &mut App, ui: &mut Ui, r: Rect, k: f32, resp: &egui::Respo
     }
     let local = frame - clip.start;
     let pts = super::windows::Map::clip(app, &clip, local, r).frame().to_vec();
-    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.0, SELECTED.gamma_multiply(0.8))));
+    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.0, th().selected.gamma_multiply(0.8))));
     if resp.drag_started() {
         app.doc.begin("Move Picture");
         let start = resp.interact_pointer_pos().unwrap_or_default() - resp.drag_delta();
@@ -290,14 +290,14 @@ fn scrub(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, r: Rect) {
     let y = r.center().y;
     let len = i.frames.max(1) as f32;
     let x = |f: i64| r.left() + r.width() * (f as f32 / len).clamp(0.0, 1.0);
-    ui.painter().hline(r.x_range(), y, Stroke::new(3.0, Color32::from_gray(52)));
+    ui.painter().hline(r.x_range(), y, Stroke::new(3.0, th().gray(52)));
     if i.marks.0.is_some() || i.marks.1.is_some() {
         let (a, b) = (x(i.marks.0.unwrap_or(0)), x(i.marks.1.unwrap_or(i.frames)));
-        ui.painter().hline(a..=b, y, Stroke::new(3.0, ACCENT));
+        ui.painter().hline(a..=b, y, Stroke::new(3.0, th().accent));
     }
     let head = x(i.frame);
-    ui.painter().vline(head, r.y_range(), Stroke::new(1.5, PLAYHEAD));
-    ui.painter().circle_filled(pos2(head, y), 5.0, PLAYHEAD);
+    ui.painter().vline(head, r.y_range(), Stroke::new(1.5, th().playhead));
+    ui.painter().circle_filled(pos2(head, y), 5.0, th().playhead);
     if resp.is_pointer_button_down_on() || resp.clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
             app.viewer = which;

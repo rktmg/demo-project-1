@@ -52,24 +52,24 @@ fn picture(app: &mut App, ui: &mut Ui, key: &str, title: &str, version: u64, dat
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
     let p = ui.painter().clone();
     if resp.hovered() {
-        p.rect_filled(r, 4.0, HOVER);
+        p.rect_filled(r, 4.0, th().hover);
     }
     let pic = Rect::from_min_size(r.min + vec2(3.0, 3.0), vec2(96.0, 54.0));
     p.rect_filled(pic, 2.0, Color32::BLACK);
     let known = app.textures.get(key).filter(|t| t.0 == version).map(|t| t.1.id());
     let id = known.or_else(|| data().map(|(w, h, d)| texture(app, key, version, [w, h], || d)));
     if let Some(id) = id {
-        let size = app.textures[key].1.size_vec2();
+        let size = app.textures[key].1.resolution_vec2();
         let k = (pic.width() / size.x).min(pic.height() / size.y);
         p.image(id, Rect::from_center_size(pic.center(), size * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
-    let g = fit_text(&p, title, egui::FontId::proportional(11.0), TEXT, 96.0);
-    p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 17.0), g, TEXT);
+    let g = fit_text(&p, title, egui::FontId::proportional(11.0), th().text, 96.0);
+    p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 17.0), g, th().text);
     resp
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
+    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.set_min_width(ui.available_width());
             if tab(ui, "Gallery", !app.color.luts).clicked() {
@@ -99,7 +99,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 fn stills(app: &mut App, ui: &mut Ui) {
     let list = app.doc.project().stills.clone();
     if list.is_empty() {
-        ui.label(RichText::new(tr("Grab a still to keep a grade and compare with it")).color(DIM).small());
+        ui.label(RichText::new(tr("Grab a still to keep a grade and compare with it")).color(th().dim).small());
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -182,7 +182,7 @@ fn stills(app: &mut App, ui: &mut Ui) {
 
 fn luts(app: &mut App, ui: &mut Ui) {
     if app.prefs.lut_folders.is_empty() {
-        ui.label(RichText::new(tr("Add a folder with .cube files")).color(DIM).small());
+        ui.label(RichText::new(tr("Add a folder with .cube files")).color(th().dim).small());
     }
     for folder in app.prefs.lut_folders.clone() {
         let title = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -193,11 +193,11 @@ fn luts(app: &mut App, ui: &mut Ui) {
                 let name = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 if resp.hovered() {
-                    ui.painter().rect_filled(r, 3.0, HOVER);
+                    ui.painter().rect_filled(r, 3.0, th().hover);
                 }
-                draw_icon(ui.painter(), Rect::from_center_size(r.left_center() + vec2(10.0, 0.0), vec2(14.0, 14.0)), Icon::Cube, DIM);
-                let g = fit_text(ui.painter(), &name, egui::FontId::proportional(12.0), TEXT, r.width() - 26.0);
-                ui.painter().galley(pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, TEXT);
+                draw_icon(ui.painter(), Rect::from_center_size(r.left_center() + vec2(10.0, 0.0), vec2(14.0, 14.0)), Icon::Cube, th().dim);
+                let g = fit_text(ui.painter(), &name, egui::FontId::proportional(12.0), th().text, r.width() - 26.0);
+                ui.painter().galley(pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, th().text);
                 if resp.on_hover_text(tr("Double-click to put it on the chosen node")).double_clicked() {
                     app.apply_lut(f);
                 }

@@ -8,6 +8,8 @@ pub mod keys;
 pub mod mixer;
 pub mod nodes;
 pub mod pool;
+pub mod rack;
+pub mod shortcuts;
 pub mod timeline;
 pub mod top;
 pub mod viewer;
@@ -15,7 +17,7 @@ pub mod widgets;
 pub mod windows;
 
 use crate::app::{App, Page};
-use crate::theme;
+use crate::theme::th;
 use eframe::egui::{self, Frame, Panel};
 
 /// Panels size themselves by their content; most of these paint without telling, so the space
@@ -29,15 +31,16 @@ fn fill(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui)) {
 /// The whole window.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     app.sync();
+    app.sync_sound();
     keys::handle(app, ui.ctx());
     let dropped: Vec<_> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
     if !dropped.is_empty() {
         app.import(dropped);
     }
-    let bar = Frame::new().fill(theme::HEADER).inner_margin(egui::Margin::symmetric(8, 3));
+    let bar = Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(8, 3));
     Panel::top("menu").exact_size(30.0).frame(bar).show(ui, |ui| top::menu_bar(app, ui));
     Panel::bottom("pages").exact_size(34.0).frame(bar).show(ui, |ui| top::page_bar(app, ui));
-    let panel = Frame::new().fill(theme::PANEL);
+    let panel = Frame::new().fill(th().panel);
     let height = ui.available_height();
     match app.page {
         Page::Edit | Page::Media | Page::Cut | Page::Composite => {
@@ -59,7 +62,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .size_range(250.0..=460.0)
                 .frame(panel)
                 .show(ui, |ui| fill(ui, |ui| inspector::show(app, ui)));
-            egui::CentralPanel::no_frame().frame(Frame::new().fill(theme::BACK)).show(ui, |ui| {
+            egui::CentralPanel::no_frame().frame(Frame::new().fill(th().back)).show(ui, |ui| {
                 viewer::pair(app, ui);
             });
         }
@@ -77,7 +80,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         let left = egui::Rect::from_min_max(full.min, egui::pos2(split - 1.0, full.bottom()));
                         let right = egui::Rect::from_min_max(egui::pos2(split + 1.0, full.top()), full.max);
                         ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| color::palettes(app, ui));
-                        ui.painter().vline(split, full.y_range(), egui::Stroke::new(2.0, theme::LINE));
+                        ui.painter().vline(split, full.y_range(), egui::Stroke::new(2.0, th().line));
                         ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| color::scopes(app, ui));
                     })
                 });
@@ -95,13 +98,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .frame(panel)
                 .show(ui, |ui| fill(ui, |ui| nodes::show(app, ui)));
             egui::CentralPanel::no_frame()
-                .frame(Frame::new().fill(theme::BACK))
+                .frame(Frame::new().fill(th().back))
                 .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
         }
         Page::Audio => {
             Panel::bottom("mixer")
                 .resizable(true)
-                .default_size(300.0)
+                .default_size((height * 0.55).clamp(300.0, 460.0))
                 .size_range(230.0..=(height - 200.0).max(231.0))
                 .frame(panel)
                 .show(ui, |ui| fill(ui, |ui| mixer::show(app, ui)));
@@ -121,10 +124,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .frame(panel)
                 .show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
             egui::CentralPanel::no_frame()
-                .frame(Frame::new().fill(theme::BACK))
+                .frame(Frame::new().fill(th().back))
                 .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
         }
     }
+    rack::editor(app, ui.ctx());
     dialogs::show(app, ui.ctx());
     // Files held over the window.
     if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
@@ -132,6 +136,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
         p.rect_filled(r, 0.0, egui::Color32::from_black_alpha(150));
         let font = egui::FontId::proportional(24.0);
-        p.text(r.center(), egui::Align2::CENTER_CENTER, "Drop to import", font, theme::BRIGHT);
+        p.text(r.center(), egui::Align2::CENTER_CENTER, "Drop to import", font, th().bright);
     }
 }

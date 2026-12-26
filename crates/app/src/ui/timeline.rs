@@ -5,6 +5,7 @@
 
 use super::widgets::*;
 use crate::app::*;
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -19,6 +20,7 @@ const HEADER_W: f32 = 158.0;
 const RULER_H: f32 = 34.0;
 const VIDEO_H: f32 = 58.0;
 const AUDIO_H: f32 = 52.0;
+const SUBTITLE_H: f32 = 30.0;
 const DIVIDER: f32 = 8.0;
 const SNAP: f64 = 8.0;
 const EDGE: f32 = 6.0;
@@ -38,6 +40,8 @@ pub enum Drag {
     TransitionLength { id: Id, edge: Edge, cut: i64 },
     Marker { index: usize },
     TrackHeight { row: TrackRef, from: f32, y: f32 },
+    /// A key of a track's volume automation, by its frame at the press.
+    AutoKey { track: Id, frame: i64 },
     Pan { scroll: f64, up: f32, from: Pos2 },
 }
 
@@ -51,6 +55,8 @@ enum Hit {
     Volume { id: Id },
     Transition { id: Id, edge: Edge },
     TransitionEdge { id: Id, edge: Edge },
+    AutoKey { track: Id, frame: i64 },
+    AutoLine { track: Id },
     Track(TrackRef),
     Nothing,
 }
@@ -77,12 +83,11 @@ impl Geo {
 }
 
 fn track_height(t: &Track, kind: TrackKind) -> f32 {
-    if t.height > 0.0 {
-        t.height
-    } else if kind == TrackKind::Video {
-        VIDEO_H
-    } else {
-        AUDIO_H
+    match kind {
+        _ if t.height > 0.0 => t.height,
+        TrackKind::Video => VIDEO_H,
+        TrackKind::Audio => AUDIO_H,
+        TrackKind::Subtitle => SUBTITLE_H,
     }
 }
 
@@ -93,6 +98,7 @@ fn rows(t: &Timeline, area: Rect, up: f32) -> Rows {
         rows.push((r, Rect::from_min_size(pos2(area.left(), *y), vec2(area.width(), h - 1.0))));
         *y += h;
     };
+    (0..t.subtitle.len()).rev().for_each(|i| add(TrackRef::subtitle(i), &mut y));
     (0..t.video.len()).rev().for_each(|i| add(TrackRef::video(i), &mut y));
     let divider = y;
     y += DIVIDER;
@@ -112,7 +118,7 @@ impl Rows {
         if let Some(r) = self.at(y).filter(|r| r.kind == kind) {
             return r;
         }
-        let video = kind == TrackKind::Video;
+        let video = kind != TrackKind::Audio;
         let first = self.rows.iter().filter(|r| r.0.kind == kind).map(|r| r.1);
         let (top, bottom) = first.fold((f32::MAX, f32::MIN), |m, r| (m.0.min(r.top()), m.1.max(r.bottom())));
         let index = match (video, y < top, y > bottom) {
@@ -166,7 +172,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 }
 
 fn toolbar(app: &mut App, ui: &mut Ui) {
-    egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             for (tool, icon, tip) in [
@@ -288,6 +294,15 @@ fn hit(app: &App, geo: &Geo, layout: &Rows, t: &Timeline, p: Pos2) -> Hit {
     }
     let row = layout.rect(r).unwrap();
     let f = geo.frame(p.x);
+    if let Some(a) = curve(app, r, track) {
+        let near = |k: &&Key| pos2(geo.x(k.frame as f64), volume_y(row, k.value)).distance(p) < 7.0;
+        if let Some(k) = a.keys.iter().find(near) {
+            return Hit::AutoKey { track: track.id, frame: k.frame };
+        }
+        if app.tool == Tool::Select && (p.y - volume_y(row, a.at_f(f))).abs() < 3.5 {
+            return Hit::AutoLine { track: track.id };
+        }
+    }
     // Transitions lie on top of the clips, in the upper part of the row.
     for (i, c) in track.clips.iter().enumerate() {
         for edge in [Edge::Start, Edge::End] {
@@ -311,7 +326,7 @@ fn hit(app: &App, geo: &Geo, layout: &Rows, t: &Timeline, p: Pos2) -> Hit {
     let wide = |c: &Clip| geo.zoom * c.duration as f64 > 18.0;
     if let Some(c) = track.clips.get(i).filter(|c| c.start as f64 <= f) {
         let at = |frame: i64| (p.x - geo.x(frame as f64)).abs() < 7.0 && p.y < row.top() + 13.0;
-        if wide(c) && app.tool == Tool::Select && geo.zoom * c.duration as f64 > 40.0 {
+        if wide(c) && app.tool == Tool::Select && geo.zoom * c.duration as f64 > 40.0 && r.kind != TrackKind::Subtitle {
             // The handles rest in the upper corners, a little inside so the edges stay free.
             if c.fade_in > 0 && at(c.start + c.fade_in) || c.fade_in == 0 && (p.x - geo.x(c.start as f64) - 12.0).abs() < 5.0 && p.y < row.top() + 11.0 {
                 return Hit::Fade { id: c.id, edge: Edge::Start };
@@ -347,6 +362,12 @@ fn hit(app: &App, geo: &Geo, layout: &Rows, t: &Timeline, p: Pos2) -> Hit {
     Hit::Track(r)
 }
 
+/// The automation curve shown over a track, if any.
+fn curve<'a>(app: &App, r: TrackRef, track: &'a Track) -> Option<&'a Anim> {
+    let shown = r.kind == TrackKind::Audio && app.sound.show_curves;
+    track.automation.get(&Auto::Volume).filter(|a| shown && a.is_animated())
+}
+
 // ---- gestures -------------------------------------------------------------------------------
 
 /// The nearest snap target within reach of any of `frames`: how far to move, and the target.
@@ -379,7 +400,8 @@ fn gestures(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Row
         let cursor = match (&h, app.tool) {
             (Hit::Edge { .. } | Hit::TransitionEdge { .. }, _) => CursorIcon::ResizeHorizontal,
             (Hit::Cut { .. }, _) => CursorIcon::ResizeColumn,
-            (Hit::Volume { .. }, _) => CursorIcon::ResizeVertical,
+            (Hit::Volume { .. } | Hit::AutoLine { .. }, _) => CursorIcon::ResizeVertical,
+            (Hit::AutoKey { .. }, _) => CursorIcon::Move,
             (Hit::Fade { .. }, _) => CursorIcon::PointingHand,
             (Hit::Clip { .. }, Tool::Trim) => CursorIcon::AllScroll,
             (Hit::Clip { .. }, Tool::Blade) => CursorIcon::VerticalText,
@@ -409,8 +431,27 @@ fn gestures(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Row
         }
     }
     if let (true, Some(p)) = (resp.double_clicked(), pointer) {
-        if let Hit::Clip { id, .. } = hit(app, geo, layout, t, p) {
-            if let Some(media) = t.clip(id).and_then(|c| c.media_id()) {
+        let at = hit(app, geo, layout, t, p);
+        if let Hit::AutoKey { track, frame } = at {
+            app.drag = None;
+            app.doc.cancel();
+            app.edit("Delete Automation Point", |t| {
+                let x = t.audio.iter_mut().find(|t| t.id == track).ok_or(EditError::NoTrack)?;
+                if let Some(a) = x.automation.get_mut(&Auto::Volume) {
+                    a.keys.retain(|k| k.frame != frame);
+                    if a.keys.is_empty() {
+                        x.automation.remove(&Auto::Volume);
+                    }
+                }
+                Ok(())
+            });
+        }
+        if let Hit::Clip { id, .. } = at {
+            if let Some(n) = t.clip(id).and_then(|c| c.nested_id()) {
+                app.open_nested(n);
+            } else if t.clip(id).is_some_and(|c| matches!(c.kind, ClipKind::Caption(_) | ClipKind::Title(_))) {
+                app.focus_text = true;
+            } else if let Some(media) = t.clip(id).and_then(|c| c.media_id()) {
                 // Back to the source, at the picture under the pointer.
                 let c = t.clip(id).unwrap().clone();
                 let us = c.source_us((geo.frame(p.x) as i64 - c.start).clamp(0, c.duration - 1), t.fps);
@@ -571,6 +612,16 @@ fn press(app: &mut App, geo: &Geo, layout: &Rows, t: &Timeline, p: Pos2, m: egui
             let db = t.clip(id).unwrap().params.at_f(ParamId::Volume, f - t.clip(id).unwrap().start as f64);
             app.drag = Some(Drag::Volume { id, from: db, y: p.y });
         }
+        Hit::AutoKey { track, frame } => {
+            app.doc.begin("Automation");
+            app.drag = Some(Drag::AutoKey { track, frame });
+        }
+        Hit::AutoLine { track } => {
+            // A point is made where the curve is taken hold of.
+            let frame = f.round() as i64;
+            app.doc.begin("Automation");
+            app.drag = Some(Drag::AutoKey { track, frame });
+        }
         Hit::Transition { id, edge } => app.pick = Pick::Transition { clip: id, edge },
         Hit::TransitionEdge { id, edge } => {
             app.pick = Pick::Transition { clip: id, edge };
@@ -594,7 +645,7 @@ fn offset_label(app: &App, d: i64) -> String {
 
 fn drag(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, d: &Drag, p: Pos2, m: egui::Modifiers) {
     // Dragging against the edge of the view scrolls it.
-    if !matches!(d, Drag::Pan { .. } | Drag::TrackHeight { .. } | Drag::Volume { .. }) {
+    if !matches!(d, Drag::Pan { .. } | Drag::TrackHeight { .. } | Drag::Volume { .. } | Drag::AutoKey { .. }) {
         let out = (p.x - geo.area.right()).max(0.0) + (p.x - geo.area.left()).min(0.0);
         if out != 0.0 {
             app.view.scroll = (app.view.scroll + out.clamp(-40.0, 40.0) as f64 * 0.4 / app.view.zoom).max(0.0);
@@ -615,7 +666,25 @@ fn drag(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, d: &Drag, p: Pos2, m: 
             let at = snap(app, &t, &[f], &[], m.shift, false).map_or(f, |s| s.1 as f64);
             app.pause_all();
             app.viewer = Viewer::Timeline;
-            app.player.seek(at.floor().max(0.0) as i64);
+            let to = at.floor().max(0.0) as i64;
+            if app.prefs.scrub_sound && to != app.playhead() {
+                app.player.scrub(to);
+            }
+            app.player.seek(to);
+        }
+        Drag::AutoKey { track, frame } => {
+            let Some(i) = app.t().audio.iter().position(|t| t.id == *track) else { return };
+            let row = layout.rect(TrackRef::audio(i)).unwrap();
+            let to = f.round().max(0.0) as i64;
+            let db = (volume_from_y(p.y, row) * 10.0).round() / 10.0;
+            let _ = app.doc.update(|p| {
+                let t = p.timeline_mut().audio.get_mut(i).ok_or(EditError::NoTrack)?;
+                let a = t.automation.entry(Auto::Volume).or_default();
+                a.keys.retain(|k| k.frame != *frame);
+                a.set_key(to, db);
+                Ok(())
+            });
+            tip = Some(format!("{db:+.1} dB"));
         }
         Drag::Move { ids, clip, at, row, moved } => {
             if !moved && ((f - at) * app.view.zoom).abs() < 4.0 && layout.at(p.y) == Some(*row) {
@@ -805,7 +874,7 @@ fn drag(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, d: &Drag, p: Pos2, m: 
             });
         }
         Drag::TrackHeight { row, from, y } => {
-            let by = if row.kind == TrackKind::Video { y - p.y } else { p.y - y };
+            let by = if row.kind == TrackKind::Audio { p.y - y } else { y - p.y };
             let h = (from + by).clamp(26.0, 300.0);
             let _ = app.doc.update(|p| {
                 p.timeline_mut().track_mut(*row).ok_or(EditError::NoTrack)?.height = h;
@@ -860,18 +929,18 @@ fn release(app: &mut App, geo: &Geo, d: &Drag, p: Option<Pos2>, m: egui::Modifie
 
 fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
     let p = ui.painter().with_clip_rect(geo.area);
-    p.rect_filled(geo.area, 0.0, BACK);
+    p.rect_filled(geo.area, 0.0, th().back);
     let hovered = ui.ctx().pointer_hover_pos().filter(|p| geo.area.contains(*p));
     for (r, rect) in &layout.rows {
         if rect.bottom() < geo.area.top() || rect.top() > geo.area.bottom() {
             continue;
         }
         let track = t.track(*r).unwrap();
-        p.rect_filled(*rect, 0.0, if r.index % 2 == 0 { Color32::from_rgb(27, 28, 33) } else { Color32::from_rgb(24, 25, 30) });
+        p.rect_filled(*rect, 0.0, th().panel.lerp_to_gamma(th().back, if r.index % 2 == 0 { 0.25 } else { 0.55 }));
         if let Pick::Gap(g, f) = &app.pick {
             if let Some((a, b)) = (g == r).then(|| track.gap_at(*f)).flatten() {
                 let gap = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x(b as f64), rect.y_range());
-                p.rect(gap, 2.0, Color32::from_rgba_unmultiplied(255, 176, 66, 30), Stroke::new(1.0, SELECTED), StrokeKind::Inside);
+                p.rect(gap, 2.0, Color32::from_rgba_unmultiplied(255, 176, 66, 30), Stroke::new(1.0, th().selected), StrokeKind::Inside);
             }
         }
         let end = geo.frame(geo.area.right());
@@ -891,7 +960,7 @@ fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
                     let tr = Rect::from_min_max(pos2(geo.x(a as f64), rect.top() + 1.0), pos2(geo.x(b as f64), rect.top() + rect.height() * 0.6));
                     let on = app.pick == Pick::Transition { clip: track.clips[i].id, edge };
                     let fill = Color32::from_rgba_unmultiplied(225, 228, 238, 70);
-                    let line = if on { SELECTED } else { Color32::from_rgba_unmultiplied(235, 238, 245, 170) };
+                    let line = if on { th().selected } else { Color32::from_rgba_unmultiplied(235, 238, 245, 170) };
                     p.rect(tr, 2.0, fill, Stroke::new(if on { 2.0 } else { 1.0 }, line), StrokeKind::Inside);
                     p.line_segment([tr.left_bottom(), tr.right_top()], Stroke::new(1.0, line));
                 }
@@ -909,12 +978,29 @@ fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
                 x += 9.0;
             }
         }
-        if r.kind == TrackKind::Video && !track.enabled || r.kind == TrackKind::Audio && !eval::audible(t)[r.index] {
+        if let Some(a) = curve(app, *r, track) {
+            let color = th().accent.lerp_to_gamma(th().bright, 0.35);
+            let mut x = geo.area.left();
+            let mut pts = Vec::new();
+            while x <= geo.area.right() {
+                pts.push(pos2(x, volume_y(*rect, a.at_f(geo.frame(x)))));
+                x += 3.0;
+            }
+            p.add(Shape::line(pts, Stroke::new(1.6, color)));
+            for k in a.keys.iter().filter(|k| k.frame as f64 > geo.scroll - 9.0 && (k.frame as f64) < end + 9.0) {
+                p.circle(pos2(geo.x(k.frame as f64), volume_y(*rect, k.value)), 3.6, color, Stroke::new(1.0, th().line));
+            }
+        }
+        if let Some((_, a, b)) = app.recording_span().filter(|s| s.0 == track.id) {
+            let rr = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x(b as f64), rect.y_range());
+            p.rect(rr, 3.0, th().danger.gamma_multiply(0.55), Stroke::new(1.0, th().danger), StrokeKind::Inside);
+        }
+        if r.kind != TrackKind::Audio && !track.enabled || r.kind == TrackKind::Audio && !eval::audible(t)[r.index] {
             p.rect_filled(*rect, 0.0, Color32::from_black_alpha(110));
         }
     }
     let line = Rect::from_x_y_ranges(geo.area.x_range(), layout.divider..=layout.divider + DIVIDER - 1.0);
-    p.rect_filled(line, 0.0, LINE);
+    p.rect_filled(line, 0.0, th().line);
     // The selected edit point.
     if let Pick::Edit { clip, edge, roll } = &app.pick {
         if let Some((r, i)) = t.find(*clip) {
@@ -923,7 +1009,7 @@ fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
             let y = layout.rect(r).unwrap().y_range();
             let side = |dir: f32| {
                 let pts = vec![pos2(x + dir * 5.0, y.min + 1.0), pos2(x + dir, y.min + 1.0), pos2(x + dir, y.max - 1.0), pos2(x + dir * 5.0, y.max - 1.0)];
-                p.add(Shape::line(pts, Stroke::new(2.5, SELECTED)));
+                p.add(Shape::line(pts, Stroke::new(2.5, th().selected)));
             };
             if *roll || *edge == Edge::End {
                 side(-1.0);
@@ -940,18 +1026,21 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     let item = c.media_id().and_then(|m| app.doc.project().media_item(m)).cloned();
     let offline = c.media_id().is_some() && item.as_ref().is_none_or(|m| app.is_offline(&m.path));
     let mut color = match (&c.kind, r.kind) {
-        _ if offline => CLIP_OFFLINE,
-        (ClipKind::Title(_), _) => CLIP_TITLE,
-        (ClipKind::Solid(_), _) => CLIP_SOLID,
-        (ClipKind::Adjustment, _) => CLIP_ADJUST,
-        (_, TrackKind::Audio) => CLIP_AUDIO,
-        _ => CLIP_VIDEO,
+        _ if offline => th().clip_offline,
+        (ClipKind::Title(_), _) => th().clip_title,
+        (ClipKind::Solid(_), _) => th().clip_solid,
+        (ClipKind::Adjustment, _) => th().clip_adjust,
+        (ClipKind::Caption(_), _) => th().clip_title,
+        (ClipKind::Nested { .. } | ClipKind::Composition, TrackKind::Video) => th().clip_nested,
+        (ClipKind::Generator(_), _) => th().clip_solid,
+        (_, TrackKind::Audio) => th().clip_audio,
+        _ => th().clip_video,
     };
     if let Some([a, b, d]) = c.color {
         color = Color32::from_rgb(a, b, d).lerp_to_gamma(Color32::BLACK, 0.35);
     }
     if !c.enabled {
-        color = color.lerp_to_gamma(Color32::from_gray(50), 0.75);
+        color = color.lerp_to_gamma(th().gray(50), 0.75);
     }
     let visible = rect.intersect(geo.area);
     let cp = p.with_clip_rect(visible);
@@ -965,6 +1054,10 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
                 let wave = Rect::from_min_max(pos2(rect.left(), rect.top() + 13.0), pos2(rect.right(), rect.bottom() - 2.0));
                 waveform(app, &cp, geo, t, c, m, wave, visible);
             }
+            (TrackKind::Audio, None) if c.nested_id().is_some() => {
+                let wave = Rect::from_min_max(pos2(rect.left(), rect.top() + 13.0), pos2(rect.right(), rect.bottom() - 2.0));
+                nested_waveform(app, &cp, geo, t, c, wave, visible);
+            }
             _ => {}
         }
     }
@@ -972,10 +1065,19 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
         cp.rect_filled(body.shrink(3.0), 2.0, Color32::from_rgb(a, b, d));
     }
     // The name: below the picture for video, above the waveform for sound.
-    let name_y = if r.kind == TrackKind::Video { rect.max.y - band / 2.0 } else { rect.min.y + 7.0 };
+    let name_y = match r.kind {
+        TrackKind::Video => rect.max.y - band / 2.0,
+        TrackKind::Audio => rect.min.y + 7.0,
+        TrackKind::Subtitle => rect.center().y,
+    };
     if rect.width() > 24.0 {
         let mut text = match &c.kind {
             ClipKind::Title(t) => t.text.lines().next().unwrap_or("Text").to_string(),
+            ClipKind::Caption(t) => t.replace('\n', " / "),
+            ClipKind::Nested { .. } => match c.angle {
+                Some(a) => format!("{} · {} {}", c.name, tr("Angle"), a + 1),
+                None => c.name.clone(),
+            },
             _ => c.name.clone(),
         };
         if offline {
@@ -986,17 +1088,17 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
         }
         let x = visible.left().max(rect.left()) + 6.0;
         let g = fit_text(&cp, &text, FontId::proportional(11.0), Color32::from_white_alpha(if c.enabled { 225 } else { 120 }), rect.right() - x - 6.0);
-        cp.galley(pos2(x, name_y - g.size().y / 2.0), g, TEXT);
+        cp.galley(pos2(x, name_y - g.size().y / 2.0), g, th().text);
     }
     let mut badge = rect.right() - 6.0;
     if rect.width() > 90.0 {
         for (yes, label) in [(!c.effects.is_empty(), "fx"), (c.is_animated(), "◆"), (c.is_graded(), "●")] {
             if yes {
-                let g = cp.layout_no_wrap(label.into(), FontId::proportional(10.0), BRIGHT);
+                let g = cp.layout_no_wrap(label.into(), FontId::proportional(10.0), th().bright);
                 badge -= g.size().x;
                 let at = pos2(badge, name_y - g.size().y / 2.0);
                 cp.rect_filled(Rect::from_min_size(at, g.size()).expand2(vec2(2.0, -1.0)), 2.0, color);
-                cp.galley(at, g, BRIGHT);
+                cp.galley(at, g, th().bright);
                 badge -= 7.0;
             }
         }
@@ -1006,11 +1108,11 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     let (fi, fo) = (geo.x((c.start + c.fade_in) as f64), geo.x((c.end() - c.fade_out) as f64));
     if c.fade_in > 0 {
         cp.add(Shape::convex_polygon(vec![rect.left_top(), pos2(fi, rect.top()), rect.left_bottom()], dark, Stroke::NONE));
-        cp.line_segment([rect.left_bottom(), pos2(fi, rect.top())], Stroke::new(1.0, BRIGHT));
+        cp.line_segment([rect.left_bottom(), pos2(fi, rect.top())], Stroke::new(1.0, th().bright));
     }
     if c.fade_out > 0 {
         cp.add(Shape::convex_polygon(vec![pos2(fo, rect.top()), rect.right_top(), rect.right_bottom()], dark, Stroke::NONE));
-        cp.line_segment([pos2(fo, rect.top()), rect.right_bottom()], Stroke::new(1.0, BRIGHT));
+        cp.line_segment([pos2(fo, rect.top()), rect.right_bottom()], Stroke::new(1.0, th().bright));
     }
     if r.kind == TrackKind::Audio && rect.width() > 18.0 {
         volume_line(&cp, geo, c, rect);
@@ -1022,10 +1124,10 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     if (hover || on) && rect.width() > 40.0 && app.tool == Tool::Select {
         for (x, at_rest) in [(fi, c.fade_in == 0), (fo, c.fade_out == 0)] {
             let x = if at_rest { if x < rect.center().x { x + 12.0 } else { x - 12.0 } } else { x };
-            cp.rect(Rect::from_center_size(pos2(x, rect.top() + 5.0), vec2(7.0, 7.0)), 1.5, BRIGHT, Stroke::new(1.0, LINE), StrokeKind::Outside);
+            cp.rect(Rect::from_center_size(pos2(x, rect.top() + 5.0), vec2(7.0, 7.0)), 1.5, th().bright, Stroke::new(1.0, th().line), StrokeKind::Outside);
         }
     }
-    let edge = if on { Stroke::new(2.0, SELECTED) } else { Stroke::new(1.0, Color32::from_black_alpha(150)) };
+    let edge = if on { Stroke::new(2.0, th().selected) } else { Stroke::new(1.0, Color32::from_black_alpha(150)) };
     cp.rect_stroke(rect, 3.0, edge, StrokeKind::Inside);
 }
 
@@ -1050,7 +1152,7 @@ fn filmstrip(app: &mut App, p: &Painter, t: &Timeline, c: &Clip, m: &MediaItem, 
             let id = texture(app, &key, 1, [f.w, f.h], || f.data.clone());
             let right = (x + w).min(body.right());
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2((right - x) / w, 1.0));
-            let tint = if c.enabled { Color32::WHITE } else { Color32::from_gray(90) };
+            let tint = if c.enabled { Color32::WHITE } else { th().gray(90) };
             p.image(id, Rect::from_min_max(pos2(x, body.top()), pos2(right, body.bottom())), uv, tint);
             debug_assert_eq!(f.h, THUMB_HEIGHT);
         } else {
@@ -1072,7 +1174,7 @@ fn waveform(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, c: &Clip, m: &M
     let us = |x: f32| {
         let f = geo.frame(x) - c.start as f64;
         let f = if c.reverse { c.duration as f64 - f } else { f };
-        c.source_in_us + (f * c.speed * 1e6 / t.fps.as_f64()) as i64
+        c.source_in_us + c.span_us_f(f, t.fps) as i64
     };
     let color = Color32::from_rgba_unmultiplied(214, 245, 226, if c.enabled { 200 } else { 70 });
     let mid = r.center().y;
@@ -1086,8 +1188,50 @@ fn waveform(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, c: &Clip, m: &M
         x += 1.0;
     }
     if !pcm.is_done() {
-        p.text(pos2(visible.right().min(r.right()) - 6.0, mid), Align2::RIGHT_CENTER, "reading…", FontId::proportional(10.0), DIM);
+        p.text(pos2(visible.right().min(r.right()) - 6.0, mid), Align2::RIGHT_CENTER, "reading…", FontId::proportional(10.0), th().dim);
     }
+}
+
+/// The loudest of the sounds inside a compound or multicam clip.
+fn nested_waveform(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, c: &Clip, r: Rect, visible: Rect) {
+    let project = app.doc.project().clone();
+    let Some(n) = c.nested_id().and_then(|n| project.timeline_by_id(n)) else { return };
+    let only = (n.kind == TimelineKind::Multicam).then(|| c.angle.unwrap_or(0));
+    let color = Color32::from_rgba_unmultiplied(214, 245, 226, if c.enabled { 200 } else { 70 });
+    let (mid, k) = (r.center().y, r.height() / 2.0);
+    let mut x = visible.left().max(r.left()).floor();
+    while x < visible.right().min(r.right()) {
+        let local = geo.frame(x) - c.start as f64;
+        let local = if c.reverse { c.duration as f64 - local } else { local };
+        let us = c.source_in_us + c.span_us_f(local, t.fps) as i64;
+        let step = (1e6 / t.fps.as_f64() / geo.zoom * c.speed) as i64;
+        let v = loudest(app, &project, n, only, us, us + step, 0);
+        p.vline(x + 0.5, mid - v * k..=mid + v * k + 0.6, Stroke::new(1.0, color));
+        x += 1.0;
+    }
+}
+
+fn loudest(app: &App, p: &Project, t: &Timeline, only: Option<usize>, a: i64, b: i64, depth: usize) -> f32 {
+    let frame = t.fps.us_to_frames(a);
+    let mut top = 0.0f32;
+    for (_, track) in t.audio.iter().enumerate().filter(|(i, t)| only.map_or(!t.muted, |o| o == *i)) {
+        let Some(c) = track.clip_at(frame).filter(|c| c.enabled) else { continue };
+        let from = c.source_us(frame - c.start, t.fps);
+        let v = match c.kind {
+            ClipKind::Media { media } => p.media_item(media).filter(|m| m.has_audio).map_or(0.0, |m| {
+                let (lo, hi) = app.store.open(m).peak(from, from + b - a);
+                hi.max(-lo)
+            }),
+            ClipKind::Nested { timeline } if depth < 4 => p.timeline_by_id(timeline).map_or(0.0, |n| {
+                let only = (n.kind == TimelineKind::Multicam).then(|| c.angle.unwrap_or(0));
+                loudest(app, p, n, only, from, from + b - a, depth + 1)
+            }),
+            _ => 0.0,
+        };
+        let db = track.gain_db + c.params.at(ParamId::Volume, frame - c.start);
+        top = top.max(v * 10f32.powf(db as f32 / 20.0));
+    }
+    top.min(1.0)
 }
 
 fn volume_line(p: &Painter, geo: &Geo, c: &Clip, r: Rect) {
@@ -1114,7 +1258,7 @@ fn ruler(app: &mut App, ui: &mut Ui, r: Rect, geo: &Geo, t: &Timeline) {
     let resp = ui.interact(r, ui.scope_id().with("ruler"), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Ruler"));
     let p = ui.painter().with_clip_rect(r);
-    p.rect_filled(r, 0.0, PANEL);
+    p.rect_filled(r, 0.0, th().panel);
     // Labels at round times, at least 90 pixels apart.
     let base = t.fps.timecode_base();
     let steps = [1, 2, 5, 10].into_iter().chain([1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 36000].map(|s| s * base));
@@ -1125,16 +1269,19 @@ fn ruler(app: &mut App, ui: &mut Ui, r: Rect, geo: &Geo, t: &Timeline) {
     while geo.x(f as f64) < r.right() {
         let x = geo.x(f as f64).round() + 0.5;
         let big = f % step == 0;
-        p.vline(x, r.bottom() - if big { 12.0 } else { 6.0 }..=r.bottom(), Stroke::new(1.0, Color32::from_gray(if big { 110 } else { 70 })));
+        p.vline(x, r.bottom() - if big { 12.0 } else { 6.0 }..=r.bottom(), Stroke::new(1.0, th().gray(if big { 110 } else { 70 })));
         if big && f >= 0 {
-            p.text(pos2(x + 4.0, r.top() + 5.0), Align2::LEFT_TOP, timecode(t.start_timecode + f, t.fps), FontId::proportional(10.5), DIM);
+            p.text(pos2(x + 4.0, r.top() + 5.0), Align2::LEFT_TOP, t.timecode(f), FontId::proportional(10.5), th().dim);
         }
         f += small;
+    }
+    for (a, b) in app.ready_ranges(geo.scroll as i64, geo.frame(r.right()) as i64 + 1) {
+        p.hline(geo.x(a as f64)..=geo.x(b as f64), r.bottom() - 1.0, Stroke::new(2.0, th().good));
     }
     if t.mark_in.is_some() || t.mark_out.is_some() {
         let a = geo.x(t.mark_in.unwrap_or(0) as f64);
         let b = geo.x(t.mark_out.unwrap_or(t.duration()) as f64);
-        p.rect_filled(Rect::from_min_max(pos2(a, r.bottom() - 5.0), pos2(b, r.bottom())), 0.0, ACCENT);
+        p.rect_filled(Rect::from_min_max(pos2(a, r.bottom() - 5.0), pos2(b, r.bottom())), 0.0, th().accent);
     }
     // Markers: a click goes there, a drag moves them, a double click edits.
     let mut grabbed = None;
@@ -1181,9 +1328,9 @@ fn overlay(app: &mut App, ui: &Ui, geo: &Geo, t: &Timeline) {
     let p = ui.painter().with_clip_rect(full);
     let x = geo.x(app.playhead() as f64).round() + 0.5;
     let top = geo.area.top();
-    p.vline(x, top - 10.0..=geo.area.bottom(), Stroke::new(1.0, PLAYHEAD));
+    p.vline(x, top - 10.0..=geo.area.bottom(), Stroke::new(1.0, th().playhead));
     let head = vec![pos2(x - 6.0, top - 17.0), pos2(x + 6.0, top - 17.0), pos2(x + 6.0, top - 9.0), pos2(x, top - 2.0), pos2(x - 6.0, top - 9.0)];
-    p.add(Shape::convex_polygon(head, PLAYHEAD, Stroke::NONE));
+    p.add(Shape::convex_polygon(head, th().playhead, Stroke::NONE));
     let (line, tip, band) = ui.data(|d| {
         (
             d.get_temp::<i64>(egui::Id::unique("snap-line")),
@@ -1192,35 +1339,35 @@ fn overlay(app: &mut App, ui: &Ui, geo: &Geo, t: &Timeline) {
         )
     });
     if let Some(f) = line {
-        p.vline(geo.x(f as f64), geo.area.y_range(), Stroke::new(1.0, BRIGHT));
+        p.vline(geo.x(f as f64), geo.area.y_range(), Stroke::new(1.0, th().bright));
     }
     if let (Some(b), Some(Drag::Band { .. })) = (band, &app.drag) {
-        p.rect(b.intersect(geo.area), 0.0, Color32::from_rgba_unmultiplied(74, 146, 255, 36), Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+        p.rect(b.intersect(geo.area), 0.0, Color32::from_rgba_unmultiplied(74, 146, 255, 36), Stroke::new(1.0, th().accent), StrokeKind::Inside);
     }
     let pointer = ui.ctx().pointer_hover_pos();
     if let (Some(text), Some(at), true) = (tip, pointer, app.drag.is_some()) {
         let fp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag-tip-layer")));
-        let g = fp.layout_no_wrap(text, FontId::proportional(11.5), BRIGHT);
+        let g = fp.layout_no_wrap(text, FontId::proportional(11.5), th().bright);
         let b = Rect::from_min_size(at + vec2(14.0, 12.0), g.size() + vec2(10.0, 6.0));
         fp.rect_filled(b, 4.0, Color32::from_black_alpha(210));
-        fp.galley(b.min + vec2(5.0, 3.0), g, BRIGHT);
+        fp.galley(b.min + vec2(5.0, 3.0), g, th().bright);
     }
     if let (Tool::Blade, Some(at)) = (app.tool, pointer.filter(|q| geo.area.contains(*q))) {
         let shift = ui.input(|i| i.modifiers.shift);
         let f = geo.frame(at.x);
         let f = snap(app, t, &[f], &[], shift, true).map_or(f.round(), |s| s.1 as f64);
-        p.vline(geo.x(f), geo.area.y_range(), Stroke::new(1.0, SELECTED));
+        p.vline(geo.x(f), geo.area.y_range(), Stroke::new(1.0, th().selected));
     }
 }
 
 fn corner(app: &mut App, ui: &mut Ui, r: Rect, t: &Timeline) {
-    ui.painter().rect_filled(r, 0.0, PANEL);
-    let tc = timecode(t.start_timecode + app.playhead(), t.fps);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, tc, FontId::monospace(16.0), BRIGHT);
+    ui.painter().rect_filled(r, 0.0, th().panel);
+    let tc = t.timecode(app.playhead());
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, tc, FontId::monospace(16.0), th().bright);
 }
 
 fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
-    ui.painter().rect_filled(r, 0.0, PANEL);
+    ui.painter().rect_filled(r, 0.0, th().panel);
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("headers"));
     ui.set_clip_rect(r.intersect(ui.clip_rect()));
     let ui = &mut ui;
@@ -1231,10 +1378,11 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
             continue;
         }
         let video = tr.kind == TrackKind::Video;
-        ui.painter().rect_filled(h, 0.0, HEADER);
+        let titles = tr.kind == TrackKind::Subtitle;
+        ui.painter().rect_filled(h, 0.0, th().header);
         let back = ui.interact(h, ui.scope_id().with(("head", track.id)), Sense::click());
         // The patch: which track source edits go to.
-        let target = if video { app.video_target } else { app.audio_target };
+        let target = if titles { None } else if video { app.video_target } else { app.audio_target };
         let on = target == Some(tr.index);
         let patch = Rect::from_min_size(h.min + vec2(6.0, 5.0), vec2(28.0, 18.0));
         let pr = ui.interact(patch, ui.scope_id().with(("patch", track.id)), Sense::click());
@@ -1242,14 +1390,18 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
         ui.painter().rect(
             patch,
             3.0,
-            if on { ACCENT_DARK } else { PANEL },
-            Stroke::new(1.0, if on { ACCENT } else { Color32::from_gray(62) }),
+            if on { th().accent_dark } else { th().panel },
+            Stroke::new(1.0, if on { th().accent } else { th().gray(62) }),
             StrokeKind::Inside,
         );
-        label_at(ui.painter(), patch.center(), Align2::CENTER_CENTER, &tr.label(), 11.0, if on { BRIGHT } else { DIM });
+        label_at(ui.painter(), patch.center(), Align2::CENTER_CENTER, &tr.label(), 11.0, if on { th().bright } else { th().dim });
         if pr.on_hover_text("Target track: source edits land here").clicked() {
             let new = if on { None } else { Some(tr.index) };
-            if video { app.video_target = new } else { app.audio_target = new }
+            match tr.kind {
+                TrackKind::Video => app.video_target = new,
+                TrackKind::Audio => app.audio_target = new,
+                TrackKind::Subtitle => {}
+            }
         }
         let set = |app: &mut App, name: &str, f: &dyn Fn(&mut Track)| {
             app.edit(name, |t| {
@@ -1271,14 +1423,14 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                 if sized_icon(ui, Icon::Arrow, track.auto_select, "Auto select: commands at the playhead act on this track", 20.0).clicked() {
                     set(app, "Auto Track Selector", &|t| t.auto_select = !t.auto_select);
                 }
-                if video {
+                if video || titles {
                     let icon = if track.enabled { Icon::Eye } else { Icon::EyeOff };
                     if sized_icon(ui, icon, !track.enabled, "Show or hide the track", 20.0).clicked() {
                         set(app, "Enable / Disable Track", &|t| t.enabled = !t.enabled);
                     }
                 } else {
                     for (label, on, name) in [("M", track.muted, "Mute"), ("S", track.solo, "Solo")] {
-                        let c = if on { if label == "M" { DANGER } else { SELECTED } } else { DIM };
+                        let c = if on { if label == "M" { th().danger } else { th().selected } } else { th().dim };
                         let b = egui::Button::new(egui::RichText::new(label).color(c).strong().size(11.5)).frame(false);
                         if ui.add_sized([17.0, 20.0], b).on_hover_text(name).clicked() {
                             set(app, name, &|t| if label == "M" { t.muted = !t.muted } else { t.solo = !t.solo });
@@ -1302,11 +1454,11 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                     set(app, "Rename Track", &|t| t.name = name.clone());
                 }
             } else {
-                let g = fit_text(ui.painter(), &t.track_name(*tr), FontId::proportional(11.5), TEXT, at.width());
-                ui.painter().galley(at.min + vec2(1.0, 1.0), g, TEXT);
+                let g = fit_text(ui.painter(), &t.track_name(*tr), FontId::proportional(11.5), th().text, at.width());
+                ui.painter().galley(at.min + vec2(1.0, 1.0), g, th().text);
                 if h.height() > 54.0 {
                     let n = track.clips.len();
-                    label_at(ui.painter(), at.left_bottom() + vec2(1.0, -2.0), Align2::LEFT_TOP, &format!("{n} clip{}", if n == 1 { "" } else { "s" }), 10.0, DIM);
+                    label_at(ui.painter(), at.left_bottom() + vec2(1.0, -2.0), Align2::LEFT_TOP, &format!("{n} clip{}", if n == 1 { "" } else { "s" }), 10.0, th().dim);
                 }
                 if back.double_clicked() {
                     app.renaming = Some((*tr, t.track_name(*tr)));
@@ -1314,7 +1466,7 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
             }
         }
         // Video tracks grow at their top edge, sound tracks at the bottom.
-        let y = if video { h.top() } else { h.bottom() };
+        let y = if video || titles { h.top() } else { h.bottom() };
         let grip = Rect::from_x_y_ranges(h.x_range(), y - 3.0..=y + 3.0);
         let gr = ui.interact(grip, ui.scope_id().with(("grip", track.id)), Sense::drag()).on_hover_and_drag_cursor(CursorIcon::ResizeVertical);
         if gr.drag_started() {
@@ -1325,21 +1477,22 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
         }
         back.context_menu(|ui| {
             let kind = tr.kind;
+            let up_is_more = kind != TrackKind::Audio;
             if ui.button("Rename…").clicked() {
                 app.renaming = Some((*tr, t.track_name(*tr)));
                 ui.close();
             }
             if ui.button("Add Track Above").clicked() {
-                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if video { tr.index + 1 } else { tr.index }))));
+                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { tr.index + 1 } else { tr.index }))));
                 ui.close();
             }
             if ui.button("Add Track Below").clicked() {
-                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if video { tr.index } else { tr.index + 1 }))));
+                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { tr.index } else { tr.index + 1 }))));
                 ui.close();
             }
             let n = t.tracks(kind).len();
-            let (up, down) = if video { (tr.index + 1 < n, tr.index > 0) } else { (tr.index > 0, tr.index + 1 < n) };
-            let step = |up: bool| if video == up { tr.index + 1 } else { tr.index.wrapping_sub(1) };
+            let (up, down) = if up_is_more { (tr.index + 1 < n, tr.index > 0) } else { (tr.index > 0, tr.index + 1 < n) };
+            let step = |up: bool| if up_is_more == up { tr.index + 1 } else { tr.index.wrapping_sub(1) };
             if ui.add_enabled(up, egui::Button::new("Move Track Up")).clicked() {
                 app.edit("Move Track", |t| t.swap_tracks(kind, tr.index, step(true)));
                 ui.close();
@@ -1349,13 +1502,39 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                 ui.close();
             }
             ui.separator();
-            if ui.add_enabled(n > 1 && !track.locked, egui::Button::new("Delete Track")).clicked() {
+            if kind == TrackKind::Audio {
+                let has = track.automation.contains_key(&Auto::Volume);
+                if ui.button(if has { "Remove Volume Automation" } else { "Add Volume Automation" }).clicked() {
+                    let at = app.playhead();
+                    app.sound.show_curves = true;
+                    app.edit("Volume Automation", |t| {
+                        let x = t.track_mut(*tr).ok_or(EditError::NoTrack)?;
+                        if x.automation.remove(&Auto::Volume).is_none() {
+                            let mut a = Anim::default();
+                            a.set_key(at, 0.0);
+                            x.automation.insert(Auto::Volume, a);
+                        }
+                        Ok(())
+                    });
+                    ui.close();
+                }
+                ui.checkbox(&mut app.sound.show_curves, "Automation curves");
+                ui.separator();
+            }
+            if titles {
+                if ui.button("Export Subtitles…").clicked() {
+                    app.save_subtitles_dialog(tr.index);
+                    ui.close();
+                }
+                ui.separator();
+            }
+            if ui.add_enabled((n > 1 || titles) && !track.locked, egui::Button::new("Delete Track")).clicked() {
                 app.edit("Delete Track", |t| t.delete_track(*tr));
                 ui.close();
             }
         });
     }
-    ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
+    ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, th().line));
 }
 
 /// Media and library items held over or dropped on the tracks.
@@ -1370,13 +1549,14 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
         let row = layout.rect(r).unwrap_or_else(|| {
             // A track that does not exist yet.
             let video = r.kind == TrackKind::Video;
-            let y = if video { layout.rows[0].1.top() - VIDEO_H } else { layout.rows.last().unwrap().1.bottom() + 1.0 };
+            let top = layout.rows.iter().find(|x| x.0.kind == r.kind).map_or(layout.divider, |x| x.1.top());
+            let y = if video { top - VIDEO_H } else { layout.rows.last().unwrap().1.bottom() + 1.0 };
             Rect::from_min_size(pos2(geo.area.left(), y), vec2(geo.area.width(), AUDIO_H))
         });
         let g = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x((a + len) as f64), row.y_range());
-        paint.rect(g, 3.0, Color32::from_rgba_unmultiplied(74, 146, 255, 80), Stroke::new(1.5, ACCENT), StrokeKind::Inside);
-        let gal = fit_text(&paint, name, FontId::proportional(11.0), BRIGHT, g.width() - 8.0);
-        paint.galley(g.min + vec2(5.0, 4.0), gal, BRIGHT);
+        paint.rect(g, 3.0, Color32::from_rgba_unmultiplied(74, 146, 255, 80), Stroke::new(1.5, th().accent), StrokeKind::Inside);
+        let gal = fit_text(&paint, name, FontId::proportional(11.0), th().bright, g.width() - 8.0);
+        paint.galley(g.min + vec2(5.0, 4.0), gal, th().bright);
     };
     let row_locked = |r: TrackRef| t.track(r).is_some_and(|t| t.locked);
     match &*held {
@@ -1482,13 +1662,13 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
 fn scroll_bar(app: &mut App, ui: &mut Ui, r: Rect, t: &Timeline) {
     let span = r.width() as f64 / app.view.zoom;
     let total = (t.duration() as f64 * 1.1).max(app.view.scroll + span).max(1.0);
-    ui.painter().rect_filled(r, 0.0, PANEL);
+    ui.painter().rect_filled(r, 0.0, th().panel);
     let k = r.width() as f64 / total;
     let w = (span * k).max(24.0) as f32;
     let x = r.left() + (app.view.scroll * k) as f32;
     let bar = Rect::from_min_size(pos2(x.min(r.right() - w), r.top() + 2.0), vec2(w, r.height() - 4.0));
     let resp = ui.interact(r, ui.scope_id().with("scroll"), Sense::click_and_drag());
-    let c = if resp.dragged() { ACCENT } else if resp.hovered() { Color32::from_gray(110) } else { Color32::from_gray(75) };
+    let c = if resp.dragged() { th().accent } else if resp.hovered() { th().gray(110) } else { th().gray(75) };
     ui.painter().rect_filled(bar, 3.0, c);
     if resp.dragged() {
         app.view.scroll = (app.view.scroll + resp.drag_delta().x as f64 / k).clamp(0.0, (total - span * 0.2).max(0.0));

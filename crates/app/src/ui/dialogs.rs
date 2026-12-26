@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::*;
 use super::widgets::Named;
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{self, vec2, Context, Key, Modal, RichText, Sense, Ui};
 use yc_core::*;
@@ -17,7 +18,7 @@ fn buttons(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
 }
 
 fn main_button(ui: &mut Ui, text: &str) -> bool {
-    let b = egui::Button::new(RichText::new(text).strong().color(BRIGHT)).fill(ACCENT_DARK);
+    let b = egui::Button::new(RichText::new(text).strong().color(th().bright)).fill(th().accent_dark);
     ui.add(b).clicked()
 }
 
@@ -113,7 +114,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                     ui.checkbox(ripple, "Move later clips (ripple)");
                     ui.end_row();
                 });
-                ui.label(RichText::new("The pitch of the sound follows the speed.").color(DIM).small());
+                ui.label(RichText::new("The pitch of the sound follows the speed.").color(th().dim).small());
                 buttons(ui, |ui| {
                     if main_button(ui, "Change") || enter {
                         let (ids, s, r, rip) = (ids.clone(), *percent / 100.0, *reverse, *ripple);
@@ -159,7 +160,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                     ui.end_row();
                 });
                 if has_clips {
-                    ui.label(RichText::new("The frame rate is fixed once a timeline has clips.").color(DIM).small());
+                    ui.label(RichText::new("The frame rate is fixed once a timeline has clips.").color(th().dim).small());
                 }
                 buttons(ui, |ui| {
                     if main_button(ui, "Apply") || enter {
@@ -192,7 +193,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                         let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
                         ui.painter().rect_filled(r.shrink(2.0), 4.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
                         if *color == c {
-                            super::widgets::outline(ui.painter(), r, BRIGHT, 1.5);
+                            super::widgets::outline(ui.painter(), r, th().bright, 1.5);
                         }
                         if resp.clicked() {
                             *color = c;
@@ -245,6 +246,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                                         let m = p.media.iter_mut().find(|m| m.id == id).ok_or(EditError::NoSuchClip)?;
                                         std::sync::Arc::make_mut(m).name = n;
                                     }
+                                    Renaming::Bus(id) => p.timeline_mut().buses.iter_mut().filter(|b| b.id == id).for_each(|b| b.name = n.clone()),
                                 }
                                 Ok(())
                             });
@@ -257,28 +259,10 @@ pub fn show(app: &mut App, ctx: &Context) {
                 });
             }
             Dialog::Shortcuts => {
-                ui.set_max_width(780.0);
-                ui.heading("Keyboard Shortcuts");
+                ui.set_width(520.0);
+                ui.heading(tr("Keyboard Shortcuts"));
                 ui.add_space(6.0);
-                ui.horizontal_top(|ui| {
-                    for half in super::keys::LIST.chunks(2) {
-                        ui.vertical(|ui| {
-                            ui.set_width(370.0);
-                            for (title, rows) in half {
-                                ui.add_space(6.0);
-                                ui.label(RichText::new(*title).strong().color(BRIGHT));
-                                egui::Grid::new(*title).num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
-                                    for (k, what) in *rows {
-                                        let k = if cfg!(target_os = "macos") { k.replace("Ctrl", "⌘") } else { k.to_string() };
-                                        ui.label(RichText::new(k).color(ACCENT));
-                                        ui.label(*what);
-                                        ui.end_row();
-                                    }
-                                });
-                            }
-                        });
-                    }
-                });
+                super::shortcuts::show(app, ui);
                 buttons(ui, |ui| {
                     if main_button(ui, "Close") || enter {
                         keep = false;
@@ -288,7 +272,7 @@ pub fn show(app: &mut App, ctx: &Context) {
         }
     });
     // Escape or a click beside it closes everything but a question that must be answered.
-    if r.should_close() && !matches!(d, Dialog::Recover(_)) {
+    if r.should_close() && !matches!(d, Dialog::Recover(_)) && !super::shortcuts::is_waiting(ctx) {
         keep = false;
     }
     if keep && app.dialog.is_none() {

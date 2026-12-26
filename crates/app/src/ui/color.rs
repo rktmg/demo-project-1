@@ -186,7 +186,7 @@ fn row(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode, p: ParamId, lab
 pub fn palettes(app: &mut App, ui: &mut Ui) {
     let Some(t) = target(app) else {
         ui.add_space(60.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new(tr("No clip under the playhead")).color(DIM)));
+        ui.vertical_centered(|ui| ui.label(RichText::new(tr("No clip under the playhead")).color(th().dim)));
         return;
     };
     let node = node_of(app, &t);
@@ -207,7 +207,7 @@ pub fn palettes(app: &mut App, ui: &mut Ui) {
             egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| wheels(app, ui, &t, &node));
         });
     });
-    ui.painter().vline(left.right(), full.y_range(), Stroke::new(2.0, LINE));
+    ui.painter().vline(left.right(), full.y_range(), Stroke::new(2.0, th().line));
     if right.width() < 120.0 {
         return;
     }
@@ -248,7 +248,7 @@ fn field(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode, p: ParamId, l
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         ui.set_width(66.0);
-        let c = if a.is_animated() { SELECTED } else if node.params.anim(p).is_some() { TEXT } else { DIM };
+        let c = if a.is_animated() { th().selected } else if node.params.anim(p).is_some() { th().text } else { th().dim };
         let (r, _) = ui.allocate_exact_size(vec2(66.0, 13.0), Sense::hover());
         let g = fit_text(ui.painter(), tr(label), egui::FontId::proportional(10.5), c, 66.0);
         ui.painter().galley(r.min, g, c);
@@ -351,7 +351,7 @@ fn wheels(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.spacing_mut().interact_size.x = 28.0;
                     ui.spacing_mut().button_padding.x = 1.0;
-                    for (p, c) in [y].iter().chain(&ch).zip([TEXT, DANGER, GOOD, ACCENT]) {
+                    for (p, c) in [y].iter().chain(&ch).zip([th().text, th().danger, th().good, th().accent]) {
                         let mut v = node.params.at(*p, local);
                         ui.visuals_mut().override_text_color = Some(c);
                         let d = egui::DragValue::new(&mut v).speed(i.step).range(i.min..=i.max).fixed_decimals(2);
@@ -387,7 +387,7 @@ pub fn curve_editor(ui: &mut Ui, label: &str, size: egui::Vec2, curve: &Curve, c
     let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, label));
     let p = ui.painter().with_clip_rect(r.expand(1.0));
-    p.rect(r, 3.0, FIELD, Stroke::new(1.0, Color32::from_gray(56)), StrokeKind::Inside);
+    p.rect(r, 3.0, th().field, Stroke::new(1.0, th().gray(56)), StrokeKind::Inside);
     if let Some(h) = histogram {
         let w = r.width() / h.len() as f32;
         for (i, v) in h.iter().enumerate() {
@@ -402,7 +402,7 @@ pub fn curve_editor(ui: &mut Ui, label: &str, size: egui::Vec2, curve: &Curve, c
             let x = i as f32 / n as f32;
             let c = match behind {
                 Behind::Hue => Color32::from(egui::ecolor::Hsva::new(x, 0.8, 0.75, 1.0)),
-                Behind::Luma => Color32::from_gray((x * 230.0) as u8),
+                Behind::Luma => th().gray((x * 230.0) as u8),
                 _ => Color32::from(egui::ecolor::Hsva::new(0.02, x, 0.75, 1.0)),
             };
             let w = r.width() / n as f32;
@@ -410,7 +410,7 @@ pub fn curve_editor(ui: &mut Ui, label: &str, size: egui::Vec2, curve: &Curve, c
             p.rect_filled(b, 0.0, c);
         }
     }
-    let grid = Stroke::new(1.0, Color32::from_gray(40));
+    let grid = Stroke::new(1.0, th().gray(40));
     for i in 1..4 {
         p.vline(r.left() + r.width() * i as f32 / 4.0, r.y_range(), grid);
         p.hline(r.x_range(), r.top() + r.height() * i as f32 / 4.0, grid);
@@ -426,7 +426,7 @@ pub fn curve_editor(ui: &mut Ui, label: &str, size: egui::Vec2, curve: &Curve, c
         (d.1 < 9.0).then_some(d.0)
     });
     for (i, q) in curve.points.iter().enumerate() {
-        p.circle(to(*q), 4.0, if near == Some(i) { color } else { FIELD }, Stroke::new(1.5, color));
+        p.circle(to(*q), 4.0, if near == Some(i) { color } else { th().field }, Stroke::new(1.5, color));
     }
     let held = resp.id.with("held");
     let mut new = None;
@@ -467,7 +467,7 @@ pub fn curve_editor(ui: &mut Ui, label: &str, size: egui::Vec2, curve: &Curve, c
     }
     if let Some(m) = mouse {
         let (x, y) = from(m);
-        label_at(&p, r.right_top() + vec2(-4.0, 4.0), Align2::RIGHT_TOP, &format!("{:.0} → {:.0}", x.clamp(0.0, 1.0) * 100.0, y.clamp(0.0, 1.0) * 100.0), 9.5, DIM);
+        label_at(&p, r.right_top() + vec2(-4.0, 4.0), Align2::RIGHT_TOP, &format!("{:.0} → {:.0}", x.clamp(0.0, 1.0) * 100.0, y.clamp(0.0, 1.0) * 100.0), 9.5, th().dim);
     }
     (new, done)
 }
@@ -487,10 +487,10 @@ fn histogram(app: &App) -> Vec<f32> {
 }
 
 fn curves(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
-    let colors = [BRIGHT, DANGER, GOOD, ACCENT];
+    let colors = [th().bright, th().danger, th().good, th().accent];
     ui.horizontal(|ui| {
         for (i, n) in ["Luma", "Red", "Green", "Blue"].iter().enumerate() {
-            let text = RichText::new(tr(n)).size(11.5).color(if app.color.curve == i { colors[i] } else { DIM });
+            let text = RichText::new(tr(n)).size(11.5).color(if app.color.curve == i { colors[i] } else { th().dim });
             if ui.selectable_label(app.color.curve == i, text).clicked() {
                 app.color.curve = i;
             }
@@ -499,7 +499,7 @@ fn curves(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
             let k = app.color.curve;
             edit_node(app, t, "Reset Curve", false, |n| n.curves[k] = Default::default());
         }
-        ui.label(RichText::new(tr("Drag the line to bend it, right-click a point to remove it")).color(DIM).small());
+        ui.label(RichText::new(tr("Drag the line to bend it, right-click a point to remove it")).color(th().dim).small());
     });
     let k = app.color.curve;
     let size = vec2(ui.available_width().clamp(240.0, 640.0), (ui.available_height() - 6.0).clamp(150.0, 420.0));
@@ -533,7 +533,7 @@ fn hue_curves(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
         _ => Behind::Hue,
     };
     let size = vec2(ui.available_width().clamp(240.0, 760.0), (ui.available_height() - 6.0).clamp(140.0, 360.0));
-    let (new, done) = curve_editor(ui, HueCurve::ALL[k].label(), size, &node.hue[k], SELECTED, HueCurve::ALL[k].is_round(), behind, None);
+    let (new, done) = curve_editor(ui, HueCurve::ALL[k].label(), size, &node.hue[k], th().selected, HueCurve::ALL[k].is_round(), behind, None);
     if let Some(c) = new {
         edit_node(app, t, "Edit Curve", true, |n| n.hue[k] = c.clone());
     }
@@ -562,7 +562,7 @@ fn range_strip(ui: &mut Ui, label: &str, lo: f32, hi: f32, color: impl Fn(f32) -
             p.rect_filled(Rect::from_x_y_ranges(x(a)..=x(b), r.top() + 3.0..=r.top() + 15.0), 0.0, shade);
         }
         for v in [lo, hi] {
-            p.rect_filled(Rect::from_center_size(pos2(x(v), r.center().y), vec2(3.0, 18.0)), 1.0, BRIGHT);
+            p.rect_filled(Rect::from_center_size(pos2(x(v), r.center().y), vec2(3.0, 18.0)), 1.0, th().bright);
         }
         let held = resp.id.with("end");
         if resp.drag_started() {
@@ -599,7 +599,7 @@ fn qualifier(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
         }
     });
     if app.color.picking {
-        ui.label(RichText::new(tr("Click a color in the viewer. Shift adds to the range, Alt takes away.")).color(SELECTED).small());
+        ui.label(RichText::new(tr("Click a color in the viewer. Shift adds to the range, Alt takes away.")).color(th().selected).small());
     }
     let hue = |x: f32| Color32::from(egui::ecolor::Hsva::new(x, 0.85, 0.8, 1.0));
     let (h0, h1) = if n.hue_width >= 1.0 { (0.0, 1.0) } else { ((n.hue - n.hue_width / 2.0).rem_euclid(1.0), (n.hue + n.hue_width / 2.0).rem_euclid(1.0)) };
@@ -612,12 +612,12 @@ fn qualifier(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
     if let Some((a, b)) = range_strip(ui, "Saturation", n.sat_low, n.sat_high, |x| Color32::from(egui::ecolor::Hsva::new(base, x, 0.8, 1.0))) {
         (n.sat_low, n.sat_high, n.enabled) = (a.min(b), b.max(a), true);
     }
-    if let Some((a, b)) = range_strip(ui, "Luminance", n.lum_low, n.lum_high, |x| Color32::from_gray((x * 240.0) as u8)) {
+    if let Some((a, b)) = range_strip(ui, "Luminance", n.lum_low, n.lum_high, |x| th().gray((x * 240.0) as u8)) {
         (n.lum_low, n.lum_high, n.enabled) = (a.min(b), b.max(a), true);
     }
     egui::Grid::new("soft").num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
-        let mut num = |ui: &mut Ui, label: &str, v: &mut f32, max: f32, speed: f64| {
-            ui.label(RichText::new(tr(label)).color(DIM));
+        let num = |ui: &mut Ui, label: &str, v: &mut f32, max: f32, speed: f64| {
+            ui.label(RichText::new(tr(label)).color(th().dim));
             ui.add_sized([70.0, 18.0], egui::DragValue::new(v).speed(speed).range(0.0..=max).fixed_decimals(if max > 2.0 { 1 } else { 3 })).named(label);
         };
         num(ui, "Hue Soft", &mut n.hue_soft, 0.5, 0.001);
@@ -687,7 +687,7 @@ fn node_settings(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
     });
     if let Some(l) = &node.lut {
         if let Err(e) = yc_render::load_lut(&l.path) {
-            ui.label(RichText::new(e).color(DANGER).small());
+            ui.label(RichText::new(e).color(th().danger).small());
         }
         ui.horizontal(|ui| {
             name(ui, "Strength");
@@ -742,13 +742,13 @@ pub fn scopes(app: &mut App, ui: &mut Ui) {
             let (cb, cr) = ((c[2] - y) / 1.8556, (c[0] - y) / 1.5748);
             let at = r.center() + vec2(cb, -cr) * 1.9 * r.width() / 2.0;
             p.rect_stroke(Rect::from_center_size(at, vec2(11.0, 11.0)), 1.0, Stroke::new(1.0, Color32::from_white_alpha(70)), StrokeKind::Middle);
-            label_at(p, at + vec2(9.0, -9.0), Align2::LEFT_CENTER, l, 9.0, DIM);
+            label_at(p, at + vec2(9.0, -9.0), Align2::LEFT_CENTER, l, 9.0, th().dim);
         }
     } else if kind != ScopeKind::Histogram {
         for i in 0..=4 {
             let y = r.bottom() - r.height() * i as f32 / 4.0;
             p.hline(r.x_range(), y, grid);
-            label_at(p, pos2(r.left() + 3.0, y), if i == 4 { Align2::LEFT_TOP } else { Align2::LEFT_BOTTOM }, &format!("{}", i * 25), 9.5, DIM);
+            label_at(p, pos2(r.left() + 3.0, y), if i == 4 { Align2::LEFT_TOP } else { Align2::LEFT_BOTTOM }, &format!("{}", i * 25), 9.5, th().dim);
         }
     }
 }
@@ -787,15 +787,15 @@ pub fn clip_strip(app: &mut App, ui: &mut Ui) {
                         ui.painter().rect_filled(pic, 3.0, Color32::from_rgb(s[0], s[1], s[2]));
                     }
                     _ => {
-                        label_at(ui.painter(), pic.center(), Align2::CENTER_CENTER, &c.name, 11.0, DIM);
+                        label_at(ui.painter(), pic.center(), Align2::CENTER_CENTER, &c.name, 11.0, th().dim);
                     }
                 }
                 let label = format!("{:02}  V{}", n + 1, track + 1);
-                label_at(ui.painter(), r.min + vec2(4.0, 8.0), Align2::LEFT_CENTER, &label, 10.5, if on { BRIGHT } else { DIM });
+                label_at(ui.painter(), r.min + vec2(4.0, 8.0), Align2::LEFT_CENTER, &label, 10.5, if on { th().bright } else { th().dim });
                 if c.is_graded() {
-                    ui.painter().circle_filled(pos2(r.right() - 9.0, r.top() + 8.0), 3.5, SELECTED);
+                    ui.painter().circle_filled(pos2(r.right() - 9.0, r.top() + 8.0), 3.5, th().selected);
                 }
-                outline(ui.painter(), pic, if on { SELECTED } else if resp.hovered() { DIM } else { LINE }, if on { 2.0 } else { 1.0 });
+                outline(ui.painter(), pic, if on { th().selected } else if resp.hovered() { th().dim } else { th().line }, if on { 2.0 } else { 1.0 });
                 if resp.clicked() {
                     app.color.timeline = false;
                     app.pick = Pick::Clips(vec![c.id]);

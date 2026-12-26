@@ -102,6 +102,8 @@ pub struct Prefs {
     pub guides: bool,
     pub timeline_thumbnails: bool,
     pub waveforms: bool,
+    /// Dragging the playhead is heard.
+    pub scrub_sound: bool,
     pub whisper_model: String,
 }
 
@@ -133,6 +135,7 @@ impl Default for Prefs {
             guides: true,
             timeline_thumbnails: true,
             waveforms: true,
+            scrub_sound: true,
             whisper_model: String::new(),
         }
     }

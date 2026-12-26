@@ -18,7 +18,7 @@ use yc_core::*;
 use yc_media::{PcmStore, Thumbs};
 use yc_render::{ExportError, ExportSettings, Format, Mixer, Progress, Quality, ScopeKind, Subtitles};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Media,
     Cut,
@@ -132,6 +132,7 @@ pub enum Renaming {
     Still(Id),
     Clip(Id),
     Media(Id),
+    Bus(Id),
 }
 
 enum Incoming {
@@ -208,6 +209,8 @@ pub struct App {
     pub library_open: bool,
     pub inspector_tab: usize,
     pub color: crate::ui::color::ColorState,
+    pub sound: crate::sound::SoundState,
+    pub keymap: crate::commands::Keymap,
     /// Full pictures of the stills grabbed in this session.
     pub references: HashMap<Id, Arc<yc_render::Picture>>,
     lut_lists: HashMap<PathBuf, (Instant, Vec<PathBuf>)>,
@@ -272,6 +275,7 @@ impl App {
             // Tests work the same way on every machine.
             None => Prefs { gpu: false, cache_idle: false, cache: 128, ..Prefs::default() },
         };
+        theme::choose(prefs.look, prefs.accent);
         theme::apply(ctx);
         let engines = EngineCell::new(prefs.gpu, prefs.precise);
         let mut db = fontdb::Database::new();
@@ -332,6 +336,8 @@ impl App {
             library_open: false,
             inspector_tab: 0,
             color: Default::default(),
+            sound: Default::default(),
+            keymap: Default::default(),
             references: HashMap::new(),
             lut_lists: HashMap::new(),
             renaming: None,
@@ -371,6 +377,10 @@ impl App {
     pub fn apply_prefs(&mut self) {
         let p = &self.prefs;
         crate::lang::choose(p.language);
+        theme::choose(p.look, p.accent);
+        theme::apply(&self.ctx);
+        self.ctx.set_zoom_factor(p.scale);
+        self.keymap = crate::commands::Keymap::new(p.keys, &p.own_keys);
         self.engines.choose(p.gpu, p.precise);
         yc_media::set_decoding(yc_media::Decoding { hardware: p.hardware_decoding, proxies: p.use_proxies });
         self.player.set_cache(p.cache << 20, p.cache_idle);
@@ -1580,6 +1590,11 @@ impl App {
     }
 
     // ---- timelines ----
+
+    pub fn open_settings(&mut self) {
+        let t = self.t();
+        self.dialog = Some(Dialog::Settings { fps: t.fps, width: t.width, height: t.height, name: t.name.clone() });
+    }
 
     pub fn new_timeline(&mut self) {
         let old = self.t().clone();

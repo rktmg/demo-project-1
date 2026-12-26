@@ -12,6 +12,7 @@ pub mod document;
 pub mod edit;
 pub mod effects;
 pub mod eval;
+pub mod exchange;
 pub mod grade;
 pub mod model;
 pub mod nest;
@@ -28,7 +29,7 @@ pub const APP_NAME: &str = "YamAarCut";
 pub const PROJECT_EXT: &str = "yacut";
 
 pub use anim::{Anim, Interp, Key};
-pub use audiofx::{AudioFx, AudioFxKind, Auto, Automation, Bus, PluginRef, BusSend};
+pub use audiofx::{AudioFx, AudioFxKind, Auto, Automation, Bus, BusSend, PluginRef, BAND_KINDS};
 pub use comp::{Comp, CompNode, NodeKind, Port};
 pub use curve::Curve;
 pub use document::Document;

@@ -60,7 +60,7 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
             });
             let (x, y) = app.export_size();
             row(ui, "", &mut |ui| {
-                ui.label(RichText::new(format!("{x}×{y}, {} fps", app.t().fps.label())).color(DIM).small());
+                ui.label(RichText::new(format!("{x}×{y}, {} fps", app.t().fps.label())).color(th().dim).small());
             });
         }
         let marked = app.t().marked_range();
@@ -81,7 +81,7 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
             ui.label(timecode(len, app.t().fps));
         });
         ui.add_space(8.0);
-        let b = egui::Button::new(RichText::new("Export").strong().color(BRIGHT)).fill(ACCENT_DARK);
+        let b = egui::Button::new(RichText::new("Export").strong().color(th().bright)).fill(th().accent_dark);
         let size = [ui.available_width(), 32.0];
         if ui.add_enabled_ui(len > 0, |ui| ui.add_sized(size, b)).inner.clicked() {
             app.start_export();
@@ -98,7 +98,7 @@ pub fn queue(app: &mut App, ui: &mut Ui) {
     });
     if app.jobs.is_empty() {
         ui.add_space(30.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new("Nothing exported yet").color(DIM)));
+        ui.vertical_centered(|ui| ui.label(RichText::new("Nothing exported yet").color(th().dim)));
         return;
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -118,7 +118,7 @@ pub fn queue(app: &mut App, ui: &mut Ui) {
                             } else {
                                 "Starting…".into()
                             };
-                            ui.label(RichText::new(left).color(DIM).small());
+                            ui.label(RichText::new(left).color(th().dim).small());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.small_button("Cancel").clicked() {
                                     j.cancel.store(true, Ordering::Relaxed);
@@ -129,10 +129,10 @@ pub fn queue(app: &mut App, ui: &mut Ui) {
                     Some((Ok(()), t)) => {
                         let size = j.path.metadata().map_or(0, |m| m.len()) as f64 / 1e6;
                         let text = format!("Done in {:.1} s, {size:.1} MB", t.as_secs_f32());
-                        ui.label(RichText::new(text).color(GOOD).small());
+                        ui.label(RichText::new(text).color(th().good).small());
                     }
                     Some((Err(e), _)) => {
-                        ui.label(RichText::new(e).color(DANGER).small());
+                        ui.label(RichText::new(e).color(th().danger).small());
                     }
                 }
             });

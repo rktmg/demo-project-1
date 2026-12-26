@@ -199,7 +199,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     let Some((track, clip)) = app.primary() else {
         ui.add_space(40.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new("Select a clip to see its settings").color(DIM)));
+        ui.vertical_centered(|ui| ui.label(RichText::new("Select a clip to see its settings").color(th().dim)));
         return;
     };
     let ids = app.selected();
@@ -210,7 +210,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let sound = audio.first().and_then(|i| app.t().clip(*i)).cloned();
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
         let more = if ids.len() > 2 { format!("  (+{})", ids.len() - 1) } else { String::new() };
-        ui.add(egui::Label::new(RichText::new(format!("{}{more}", clip.name)).strong().color(BRIGHT)).truncate());
+        ui.add(egui::Label::new(RichText::new(format!("{}{more}", clip.name)).strong().color(th().bright)).truncate());
         let t = app.t();
         let speed = if clip.speed != 1.0 || clip.reverse {
             format!("   {}{:.0} %", if clip.reverse { "−" } else { "" }, clip.speed * 100.0)
@@ -218,7 +218,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             String::new()
         };
         let text = format!("{}   {}{speed}", track.label(), timecode(clip.duration, t.fps));
-        ui.label(RichText::new(text).color(DIM).small());
+        ui.label(RichText::new(text).color(th().dim).small());
         let mut tabs = Vec::new();
         if !video.is_empty() {
             tabs.push((0, if matches!(clip.kind, ClipKind::Title(_)) { "Title" } else { "Video" }));
@@ -393,7 +393,7 @@ fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
             ui.horizontal(|ui| {
                 name(ui, label);
                 ui.add_sized([90.0, 18.0], egui::DragValue::new(v).range(0..=clip.duration).suffix(" frames")).named(label);
-                ui.label(RichText::new(format!("{:.2} s", *v as f64 / fps.as_f64())).color(DIM).small());
+                ui.label(RichText::new(format!("{:.2} s", *v as f64 / fps.as_f64())).color(th().dim).small());
             });
         }
         if (a, b) != (clip.fade_in, clip.fade_out) {
@@ -422,7 +422,7 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     });
     if clip.effects.is_empty() {
         ui.add_space(6.0);
-        ui.label(RichText::new("No effects on this clip").color(DIM));
+        ui.label(RichText::new("No effects on this clip").color(th().dim));
     }
     // Effects are edited on the clip shown; other selected clips may have different ones.
     let one = [clip.id];
@@ -433,7 +433,7 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                 if sized_icon(ui, Icon::Power, e.enabled, "Switch the effect on or off", 20.0).clicked() {
                     change(app, "Switch Effect", &one, false, |c| c.effects[n].enabled = !c.effects[n].enabled);
                 }
-                ui.label(RichText::new(e.kind.label()).strong().color(if e.enabled { BRIGHT } else { DIM }));
+                ui.label(RichText::new(e.kind.label()).strong().color(if e.enabled { th().bright } else { th().dim }));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if sized_icon(ui, Icon::Trash, false, "Remove the effect", 20.0).clicked() {
                         change(app, "Remove Effect", &one, false, |c| drop(c.effects.remove(n)));
@@ -459,8 +459,8 @@ fn transition(app: &mut App, ui: &mut Ui, id: Id, edge: Edge) {
     let Some(c) = app.t().clip(id).cloned() else { return };
     let Some(t) = (if edge == Edge::Start { c.transition_in } else { c.transition_out }) else { return };
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-        ui.label(RichText::new(t.kind.label()).strong().color(BRIGHT));
-        ui.label(RichText::new("Transition").color(DIM).small());
+        ui.label(RichText::new(t.kind.label()).strong().color(th().bright));
+        ui.label(RichText::new("Transition").color(th().dim).small());
         ui.add_space(6.0);
         let (mut kind, mut len) = (t.kind, t.duration);
         if !t.kind.is_audio() {

@@ -153,7 +153,7 @@ pub fn panel(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
         }
     });
     if node.windows.is_empty() {
-        ui.label(RichText::new(tr("A window limits the node to a part of the picture. Add one, then shape it in the viewer.")).color(DIM).small());
+        ui.label(RichText::new(tr("A window limits the node to a part of the picture. Add one, then shape it in the viewer.")).color(th().dim).small());
         return;
     }
     app.color.window = app.color.window.min(node.windows.len() - 1);
@@ -179,7 +179,7 @@ pub fn panel(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
                 }
                 if w.track.is_some() {
                     let (at, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    draw_icon(ui.painter(), at, Icon::Target, GOOD);
+                    draw_icon(ui.painter(), at, Icon::Target, th().good);
                 }
                 if sized_icon(ui, Icon::Trash, false, "Remove the window", 18.0).clicked() {
                     remove = Some(i);
@@ -221,14 +221,14 @@ pub fn panel(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
             if sized_icon(ui, Icon::Key, on, "Keyframe the shape", 20.0).clicked() {
                 edit_node(app, t, "Shape Keyframe", false, |n| n.windows[i].path.toggle_key(local));
             }
-            ui.label(RichText::new(tr("Drag points in the viewer. Alt+click on the line adds one, right-click removes it, double-click rounds it.")).color(DIM).small());
+            ui.label(RichText::new(tr("Drag points in the viewer. Alt+click on the line adds one, right-click removes it, double-click rounds it.")).color(th().dim).small());
         });
     }
 }
 
 pub fn tracker(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
     let Some(w) = node.windows.get(app.color.window) else {
-        ui.label(RichText::new(tr("Add a window around what should be followed, then track it.")).color(DIM));
+        ui.label(RichText::new(tr("Add a window around what should be followed, then track it.")).color(th().dim));
         return;
     };
     let busy = app.jobs.iter().any(|j| j.lane == Lane::Analysis && j.is_running() && j.name.starts_with("Track"));
@@ -257,23 +257,23 @@ pub fn tracker(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
     let size = vec2(ui.available_width().clamp(200.0, 700.0), (ui.available_height() - 20.0).clamp(90.0, 260.0));
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter().with_clip_rect(r);
-    p.rect_filled(r, 3.0, FIELD);
-    p.hline(r.x_range(), r.center().y, Stroke::new(1.0, Color32::from_gray(48)));
+    p.rect_filled(r, 3.0, th().field);
+    p.hline(r.x_range(), r.center().y, Stroke::new(1.0, th().gray(48)));
     let span = t.span();
     let x = |f: i64| r.left() + r.width() * f as f32 / span.length.max(1) as f32;
-    p.vline(x(t.local(app)), r.y_range(), Stroke::new(1.0, PLAYHEAD));
+    p.vline(x(t.local(app)), r.y_range(), Stroke::new(1.0, th().playhead));
     if let Some(m) = &w.track {
         let most = m.steps.iter().flat_map(|s| [s.x.abs(), s.y.abs()]).fold(0.02, f32::max);
-        for (get, c) in [(0, DANGER), (1, GOOD), (2, SELECTED), (3, ACCENT)] {
+        for (get, c) in [(0, th().danger), (1, th().good), (2, th().selected), (3, th().accent)] {
             let v = |s: &Step| [s.x / most, s.y / most, (s.scale - 1.0) * 2.0, s.angle / 45.0][get];
             let every = (m.steps.len() / r.width().max(1.0) as usize).max(1);
             let pts = m.steps.iter().enumerate().step_by(every).map(|(i, s)| pos2(x(m.first + i as i64), r.center().y - v(s) * r.height() * 0.45)).collect();
             p.add(Shape::line(pts, Stroke::new(1.3, c)));
         }
         let end = m.first + m.steps.len() as i64 - 1;
-        ui.label(RichText::new(format!("{} {}–{}   ■ X  ■ Y  ■ {}  ■ {}", tr("Frames"), m.first, end, tr("Zoom"), tr("Rotation"))).color(DIM).small());
+        ui.label(RichText::new(format!("{} {}–{}   ■ X  ■ Y  ■ {}  ■ {}", tr("Frames"), m.first, end, tr("Zoom"), tr("Rotation"))).color(th().dim).small());
     } else {
-        ui.label(RichText::new(tr("The track of the window will show here.")).color(DIM).small());
+        ui.label(RichText::new(tr("The track of the window will show here.")).color(th().dim).small());
     }
 }
 
@@ -383,7 +383,7 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
     for (i, w) in node.windows.iter().enumerate().filter(|w| w.1.enabled) {
         let on = i == app.color.window;
         let place = Place::new(w, local, map.aspect());
-        let color = if on { SELECTED } else { Color32::from_white_alpha(120) };
+        let color = if on { th().selected } else { Color32::from_white_alpha(120) };
         let line = Stroke::new(if on { 1.6 } else { 1.0 }, color);
         let outline: Vec<(f32, f32)> = match w.shape {
             WindowShape::Ellipse => (0..72).map(|k| (k as f32 / 72.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| (c, s)).collect(),
@@ -400,11 +400,11 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
         let mut handle = |ui: &mut Ui, app: &mut App, key: usize, at: Pos2, round: bool, cursor: CursorIcon, f: &dyn Fn(&mut Window, (f32, f32), bool)| -> egui::Response {
             let resp = ui.interact(Rect::from_center_size(at, vec2(16.0, 16.0)), ui.scope_id().with(("window", w.id, key)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Window handle {key}")));
-            let fill = if resp.hovered() || resp.dragged() { BRIGHT } else { SELECTED };
+            let fill = if resp.hovered() || resp.dragged() { th().bright } else { th().selected };
             if round {
-                p.circle(at, 5.0, fill, Stroke::new(1.0, LINE));
+                p.circle(at, 5.0, fill, Stroke::new(1.0, th().line));
             } else {
-                p.rect(Rect::from_center_size(at, vec2(8.0, 8.0)), 1.0, fill, Stroke::new(1.0, LINE), egui::StrokeKind::Outside);
+                p.rect(Rect::from_center_size(at, vec2(8.0, 8.0)), 1.0, fill, Stroke::new(1.0, th().line), egui::StrokeKind::Outside);
             }
             busy |= resp.hovered() || resp.dragged();
             if let (true, Some(m)) = (resp.dragged(), resp.interact_pointer_pos()) {
@@ -463,7 +463,7 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
                         let k = (1.0 + grow * soft / 2.0 / place.size.0.max(1e-3), 1.0 + grow * soft / 2.0 / place.size.1.max(1e-3));
                         if k.0 > 0.0 && k.1 > 0.0 {
                             let ring = outline.iter().map(|q| map.to(place.to((q.0 * k.0, q.1 * k.1)))).collect();
-                            p.add(Shape::closed_line(ring, Stroke::new(1.0, SELECTED.gamma_multiply(0.45))));
+                            p.add(Shape::closed_line(ring, Stroke::new(1.0, th().selected.gamma_multiply(0.45))));
                         }
                     }
                 }
@@ -476,7 +476,7 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
                 // A line across, and how far the change reaches on both sides.
                 let far = 3.0 / place.size.0.max(1e-3);
                 for (y, k) in [(0.0, 1.0), (1.0, 0.4), (-1.0, 0.4)] {
-                    p.line_segment([map.to(place.to((-far, y))), map.to(place.to((far, y)))], Stroke::new(1.4, SELECTED.gamma_multiply(k)));
+                    p.line_segment([map.to(place.to((-far, y))), map.to(place.to((far, y)))], Stroke::new(1.4, th().selected.gamma_multiply(k)));
                 }
                 handle(ui, app, 3, map.to(place.to((0.0, 1.0))), false, CursorIcon::ResizeVertical, &|w, q, _| {
                     let y = Place::new(w, local, aspect).along(q).1.abs() * 2.0;
@@ -510,7 +510,7 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
                     continue;
                 }
                 let (a, b) = (map.to(place.to((q.x, q.y))), map.to(place.to((q.x + d.0, q.y + d.1))));
-                p.line_segment([a, b], Stroke::new(1.0, SELECTED.gamma_multiply(0.6)));
+                p.line_segment([a, b], Stroke::new(1.0, th().selected.gamma_multiply(0.6)));
                 handle(ui, app, 1000 * which + k, b, true, CursorIcon::Crosshair, &|w, m, free| {
                     let at = Place::new(w, local, aspect).from(m);
                     let mut v = w.path.at(local);

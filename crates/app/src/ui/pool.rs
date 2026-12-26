@@ -11,7 +11,7 @@ use yc_core::*;
 use yc_media::THUMB_HEIGHT;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
+    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.set_min_width(ui.available_width());
             if tab(ui, "Media Pool", !app.library_open).clicked() {
@@ -49,15 +49,15 @@ fn media(app: &mut App, ui: &mut Ui) {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &t.name));
         if on || resp.hovered() {
-            ui.painter().rect_filled(r, 4.0, if on { ACCENT_DARK.gamma_multiply(0.6) } else { HOVER });
+            ui.painter().rect_filled(r, 4.0, if on { th().accent_dark.gamma_multiply(0.6) } else { th().hover });
         }
         for k in 0..3 {
             let y = r.center().y - 5.0 + k as f32 * 4.0;
             let x = r.left() + 8.0 + [0.0, 4.0, 2.0][k];
-            ui.painter().hline(x..=x + [10.0, 8.0, 11.0][k], y, egui::Stroke::new(2.0, ACCENT));
+            ui.painter().hline(x..=x + [10.0, 8.0, 11.0][k], y, egui::Stroke::new(2.0, th().accent));
         }
-        label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, &t.name, 12.5, TEXT);
-        label_at(ui.painter(), pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, &timecode(t.duration(), t.fps), 10.5, DIM);
+        label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, &t.name, 12.5, th().text);
+        label_at(ui.painter(), pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, &timecode(t.duration(), t.fps), 10.5, th().dim);
         if resp.double_clicked() || (resp.clicked() && !on) {
             app.switch_timeline(i);
         }
@@ -65,7 +65,7 @@ fn media(app: &mut App, ui: &mut Ui) {
     if project.media.is_empty() {
         ui.add_space(30.0);
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new("Drop files here to import them").color(DIM));
+            ui.label(egui::RichText::new("Drop files here to import them").color(th().dim));
         });
         return;
     }
@@ -98,13 +98,13 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
     }
     let p = ui.painter().clone();
     if on || resp.hovered() {
-        p.rect_filled(r, 5.0, if on { ACCENT_DARK } else { HOVER });
+        p.rect_filled(r, 5.0, if on { th().accent_dark } else { th().hover });
     }
     let pic = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(size.x - 8.0, 56.0));
     p.rect_filled(pic, 3.0, Color32::BLACK);
     if app.is_offline(&m.path) {
-        p.rect_filled(pic, 3.0, CLIP_OFFLINE);
-        label_at(&p, pic.center(), Align2::CENTER_CENTER, "Offline", 11.0, BRIGHT);
+        p.rect_filled(pic, 3.0, th().clip_offline);
+        label_at(&p, pic.center(), Align2::CENTER_CENTER, "Offline", 11.0, th().bright);
     } else if m.has_video() {
         // The picture a little into the clip says more than a black first frame.
         if let Some(f) = app.thumbs.get(m, m.duration_us / 10) {
@@ -121,19 +121,19 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
             let (a, b) = pcm.peak(m.duration_us * x / n, m.duration_us * (x + 1) / n);
             let c = pic.center().y;
             let px = pic.left() + x as f32 + 0.5;
-            p.vline(px, c - b * 26.0..=c - a * 26.0 + 1.0, egui::Stroke::new(1.0, GOOD));
+            p.vline(px, c - b * 26.0..=c - a * 26.0 + 1.0, egui::Stroke::new(1.0, th().good));
         }
     }
     if m.kind != MediaKind::Image {
         let s = m.duration_us / 1_000_000;
         let text = format!("{}:{:02}", s / 60, s % 60);
-        let g = p.layout_no_wrap(text, FontId::proportional(10.0), BRIGHT);
+        let g = p.layout_no_wrap(text, FontId::proportional(10.0), th().bright);
         let b = Rect::from_min_size(pic.max - g.size() - vec2(7.0, 4.0), g.size() + vec2(5.0, 2.0));
         p.rect_filled(b, 2.0, Color32::from_black_alpha(170));
-        p.galley(b.min + vec2(2.5, 1.0), g, BRIGHT);
+        p.galley(b.min + vec2(2.5, 1.0), g, th().bright);
     }
-    let g = fit_text(&p, &m.name, FontId::proportional(11.0), TEXT, size.x - 8.0);
-    p.galley(pos2(r.center().x - g.size().x / 2.0, pic.max.y + 5.0), g, TEXT);
+    let g = fit_text(&p, &m.name, FontId::proportional(11.0), th().text, size.x - 8.0);
+    p.galley(pos2(r.center().x - g.size().x / 2.0, pic.max.y + 5.0), g, th().text);
 
     let resp = resp.on_hover_ui(|ui| {
         ui.label(egui::RichText::new(&m.name).strong());
@@ -142,7 +142,7 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
         } else {
             ui.label(m.codec.clone());
         }
-        ui.label(egui::RichText::new(m.path.display().to_string()).color(DIM).small());
+        ui.label(egui::RichText::new(m.path.display().to_string()).color(th().dim).small());
     });
     if resp.clicked() {
         let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
@@ -217,21 +217,21 @@ fn library(app: &mut App, ui: &mut Ui) {
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::click_and_drag());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, i.label()));
                 if resp.hovered() || resp.dragged() {
-                    ui.painter().rect_filled(r, 4.0, HOVER);
+                    ui.painter().rect_filled(r, 4.0, th().hover);
                 }
                 let mark = Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 10.0));
                 let c = match i {
-                    LibraryItem::Title(_) => CLIP_TITLE,
-                    LibraryItem::Generator(_) => CLIP_SOLID,
-                    LibraryItem::Composition => CLIP_NESTED,
-                    LibraryItem::AudioEffect(_) => CLIP_AUDIO,
-                    LibraryItem::Solid => CLIP_SOLID,
-                    LibraryItem::Adjustment => CLIP_ADJUST,
-                    LibraryItem::Effect(_) => ACCENT,
-                    LibraryItem::Transition(_) => SELECTED,
+                    LibraryItem::Title(_) => th().clip_title,
+                    LibraryItem::Generator(_) => th().clip_solid,
+                    LibraryItem::Composition => th().clip_nested,
+                    LibraryItem::AudioEffect(_) => th().clip_audio,
+                    LibraryItem::Solid => th().clip_solid,
+                    LibraryItem::Adjustment => th().clip_adjust,
+                    LibraryItem::Effect(_) => th().accent,
+                    LibraryItem::Transition(_) => th().selected,
                 };
                 ui.painter().rect_filled(mark, 2.0, c);
-                label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, i.label(), 12.5, TEXT);
+                label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, i.label(), 12.5, th().text);
                 let resp = resp.on_hover_text("Double-click to use it, or drag it to the timeline");
                 if resp.double_clicked() {
                     app.add_library(i);

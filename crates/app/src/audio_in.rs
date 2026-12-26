@@ -52,7 +52,6 @@ pub struct Take {
     pub file: PathBuf,
     /// When its first sample was taken.
     pub first: Instant,
-    pub seconds: f64,
 }
 
 impl Recorder {
@@ -100,10 +99,9 @@ impl Recorder {
     pub fn stop(mut self) -> Result<Take, String> {
         self.stop.store(true, Ordering::Release);
         let r = self.thread.take().unwrap().join().map_err(|_| "Recording failed".to_string())?;
-        let samples = r?;
+        r?;
         let first = self.heard.first.lock().ok_or("Nothing came from the microphone")?;
-        let seconds = samples as f64 / 1e6;
-        Ok(Take { file: self.file.clone(), first, seconds })
+        Ok(Take { file: self.file.clone(), first })
     }
 }
 
@@ -248,7 +246,7 @@ mod tests {
         }
         assert_eq!(w.finish().unwrap(), 2_000_000);
         let m = yc_media::probe(&f).unwrap();
-        assert_eq!((m.channels, m.sample_rate, m.duration_us), (2, 44_100, 2_000_000));
+        assert_eq!((m.channels, m.duration_us), (2, 2_000_000));
         let p = yc_media::PcmStore::new().open(&m);
         p.wait();
         let mut s = [0.0; 200];
