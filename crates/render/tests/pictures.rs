@@ -268,7 +268,7 @@ fn a_cancelled_or_refused_export_leaves_files_alone() {
     });
     assert_eq!(r, Err(ExportError::Cancelled));
     assert_eq!(std::fs::read(&path).unwrap(), b"old");
-    let left = std::fs::read_dir(dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains(".part."));
+    let left = std::fs::read_dir(dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(".keep."));
     assert_eq!(left.count(), 0);
     s.path = src.clone();
     let r = export(&p, 0, &s, &PcmStore::new(), &AtomicBool::new(false), |_| ());

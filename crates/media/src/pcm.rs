@@ -49,6 +49,11 @@ impl Pcm {
         self.failed.load(Ordering::Acquire)
     }
 
+    /// Whether everything before a sample is there to read.
+    pub fn has(&self, sample: i64) -> bool {
+        self.is_done() || self.ready.load(Ordering::Acquire) >= sample
+    }
+
     pub fn wait(&self) {
         while !self.is_done() {
             std::thread::sleep(Duration::from_millis(5));

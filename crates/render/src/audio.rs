@@ -46,6 +46,16 @@ impl Mixer {
         items.map(|m| self.store.open(m)).collect()
     }
 
+    /// Whether the sounds under a frame are read far enough to play the next second.
+    pub fn is_ready(&self, p: &Project, t: &Timeline, frame: i64) -> bool {
+        let soon = frame + t.fps.timecode_base();
+        t.audio.iter().flat_map(|t| &t.clips).filter(|c| c.end() > frame && c.start < soon).all(|c| {
+            let Some(item) = c.media_id().and_then(|m| p.media_item(m)).filter(|m| m.has_audio) else { return true };
+            let far = c.source_us(frame - c.start, t.fps).max(c.source_us(soon - c.start, t.fps));
+            self.store.open(item).has(far * 48 / 1000)
+        })
+    }
+
     /// Fills `out` (interleaved stereo) with the sound from sample `start` of the timeline.
     pub fn mix(&self, p: &Project, t: &Timeline, start: i64, out: &mut [f32]) -> Levels {
         out.fill(0.0);

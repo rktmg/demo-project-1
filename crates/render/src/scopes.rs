@@ -41,7 +41,7 @@ pub fn scope(img: &Image, kind: ScopeKind, w: usize, h: usize) -> Image {
                         (x * w as f32) as usize
                     };
                     let hit = &mut hits[row(p[c] as f32 / 255.0) * w + col.min(w - 1)];
-                    (0..3).for_each(|k| hit[k] += TINT[c][k]);
+                    hit[c] += 1.0;
                 }
             }
         }
@@ -76,17 +76,20 @@ pub fn scope(img: &Image, kind: ScopeKind, w: usize, h: usize) -> Image {
         }
     }
     // A pixel that is hit rarely still has to show.
-    let dense = match kind {
-        ScopeKind::Histogram => 1.0,
-        _ => 14.0 * (w * h) as f32 / (img.w * img.h).max(1) as f32,
-    };
+    let dense = 1.7 * (w * h) as f32 / (img.w * img.h).max(1) as f32;
     let mut out = Image::new(w, h, [12, 12, 14, 255]);
     out.map(|x, y, p| {
         let v = hits[y * w + x];
-        for c in 0..3 {
-            let k = if kind == ScopeKind::Histogram { v[c].min(1.0) } else { 1.0 - (-v[c] * dense * 0.12).exp() };
-            p[c] = (p[c] as f32 + k * (240.0 - p[c] as f32)) as u8;
-        }
+        let light = match kind {
+            ScopeKind::Histogram => v,
+            ScopeKind::Vectorscope => v.map(|v| 1.0 - (-v * dense).exp()),
+            // Each channel glows in its own colour; where all three meet it turns white.
+            _ => {
+                let k = v.map(|v| 1.0 - (-v * dense).exp());
+                [0, 1, 2].map(|i| (0..3).map(|c| TINT[c][i] * k[c]).sum())
+            }
+        };
+        (0..3).for_each(|c| p[c] = (p[c] as f32 + light[c].min(1.0) * (240.0 - p[c] as f32)) as u8);
     });
     out
 }

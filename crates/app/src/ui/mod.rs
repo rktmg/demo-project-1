@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pub mod color;
+pub mod deliver;
+pub mod dialogs;
+pub mod inspector;
+pub mod keys;
+pub mod mixer;
+pub mod pool;
+pub mod timeline;
+pub mod top;
+pub mod viewer;
+pub mod widgets;
+
+use crate::app::{App, Page};
+use crate::theme;
+use eframe::egui::{self, Frame, Panel};
+
+/// Panels size themselves by their content; most of these paint without telling, so the space
+/// they were given is claimed for them.
+fn fill(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui)) {
+    let r = ui.max_rect();
+    f(ui);
+    ui.expand_to_include_rect(r);
+}
+
+/// The whole window.
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    app.sync();
+    keys::handle(app, ui.ctx());
+    let dropped: Vec<_> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+    if !dropped.is_empty() {
+        app.import(dropped);
+    }
+    let bar = Frame::new().fill(theme::HEADER).inner_margin(egui::Margin::symmetric(8, 3));
+    Panel::top("menu").exact_size(30.0).frame(bar).show(ui, |ui| top::menu_bar(app, ui));
+    Panel::bottom("pages").exact_size(34.0).frame(bar).show(ui, |ui| top::page_bar(app, ui));
+    let panel = Frame::new().fill(theme::PANEL);
+    let height = ui.available_height();
+    match app.page {
+        Page::Edit => {
+            Panel::bottom("timeline")
+                .resizable(true)
+                .default_size(height * 0.47)
+                .size_range(170.0..=(height - 200.0).max(171.0))
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
+            Panel::left("pool")
+                .resizable(true)
+                .default_size(320.0)
+                .size_range(180.0..=560.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| pool::show(app, ui)));
+            Panel::right("inspector")
+                .resizable(true)
+                .default_size(306.0)
+                .size_range(250.0..=460.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| inspector::show(app, ui)));
+            egui::CentralPanel::no_frame().frame(Frame::new().fill(theme::BACK)).show(ui, |ui| {
+                viewer::pair(app, ui);
+            });
+        }
+        Page::Color => {
+            Panel::bottom("grade")
+                .resizable(true)
+                .default_size(300.0)
+                .size_range(250.0..=(height - 160.0).max(251.0))
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| color::controls(app, ui)));
+            Panel::bottom("strip").exact_size(84.0).frame(panel).show(ui, |ui| fill(ui, |ui| color::clip_strip(app, ui)));
+            Panel::right("scopes")
+                .resizable(true)
+                .default_size(400.0)
+                .size_range(220.0..=700.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| color::scopes(app, ui)));
+            egui::CentralPanel::no_frame()
+                .frame(Frame::new().fill(theme::BACK))
+                .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
+        }
+        Page::Audio => {
+            Panel::bottom("mixer")
+                .resizable(true)
+                .default_size(300.0)
+                .size_range(230.0..=(height - 200.0).max(231.0))
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| mixer::show(app, ui)));
+            Panel::right("audio-view").resizable(true).default_size(380.0).size_range(240.0..=700.0).frame(panel).show(
+                ui,
+                |ui| viewer::timeline(app, ui),
+            );
+            egui::CentralPanel::no_frame().frame(panel).show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
+        }
+        Page::Deliver => {
+            Panel::left("settings").exact_size(330.0).frame(panel).show(ui, |ui| fill(ui, |ui| deliver::settings(app, ui)));
+            Panel::right("queue").exact_size(300.0).frame(panel).show(ui, |ui| fill(ui, |ui| deliver::queue(app, ui)));
+            Panel::bottom("deliver-timeline")
+                .resizable(true)
+                .default_size(height * 0.36)
+                .size_range(150.0..=(height - 200.0).max(151.0))
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
+            egui::CentralPanel::no_frame()
+                .frame(Frame::new().fill(theme::BACK))
+                .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
+        }
+    }
+    dialogs::show(app, ui.ctx());
+    // Files held over the window.
+    if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
+        let r = ui.ctx().content_rect();
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
+        p.rect_filled(r, 0.0, egui::Color32::from_black_alpha(150));
+        let font = egui::FontId::proportional(24.0);
+        p.text(r.center(), egui::Align2::CENTER_CENTER, "Drop to import", font, theme::BRIGHT);
+    }
+}

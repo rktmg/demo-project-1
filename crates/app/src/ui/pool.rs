@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The left column: media pool and library (titles, generators, transitions, effects).
+
+use super::widgets::*;
+use crate::app::*;
+use crate::theme::*;
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Ui};
+use yc_core::edit::SourceEdit;
+use yc_core::time::timecode;
+use yc_core::*;
+use yc_media::THUMB_HEIGHT;
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_width(ui.available_width());
+            if tab(ui, "Media Pool", !app.library_open).clicked() {
+                app.library_open = false;
+            }
+            if tab(ui, "Library", app.library_open).clicked() {
+                app.library_open = true;
+            }
+        });
+    });
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if !app.library_open && ui.button("Import…").on_hover_text("Ctrl+I, or drop files on the window").clicked() {
+                app.import_dialog();
+            }
+            let w = ui.available_width();
+            ui.add(egui::TextEdit::singleline(&mut app.search).hint_text("Search").desired_width(w)).named("Search");
+        });
+        ui.add_space(2.0);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if app.library_open { library(app, ui) } else { media(app, ui) }
+        });
+    });
+}
+
+fn media(app: &mut App, ui: &mut Ui) {
+    let project = app.doc.project().clone();
+    let find = app.search.to_lowercase();
+    // Timelines first, as items of the pool.
+    for (i, t) in project.timelines.iter().enumerate() {
+        if !find.is_empty() && !t.name.to_lowercase().contains(&find) {
+            continue;
+        }
+        let on = i == project.active;
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &t.name));
+        if on || resp.hovered() {
+            ui.painter().rect_filled(r, 4.0, if on { ACCENT_DARK.gamma_multiply(0.6) } else { HOVER });
+        }
+        for k in 0..3 {
+            let y = r.center().y - 5.0 + k as f32 * 4.0;
+            let x = r.left() + 8.0 + [0.0, 4.0, 2.0][k];
+            ui.painter().hline(x..=x + [10.0, 8.0, 11.0][k], y, egui::Stroke::new(2.0, ACCENT));
+        }
+        label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, &t.name, 12.5, TEXT);
+        label_at(ui.painter(), pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, &timecode(t.duration(), t.fps), 10.5, DIM);
+        if resp.double_clicked() || (resp.clicked() && !on) {
+            app.switch_timeline(i);
+        }
+    }
+    if project.media.is_empty() {
+        ui.add_space(30.0);
+        ui.vertical_centered(|ui| {
+            ui.label(egui::RichText::new("Drop files here to import them").color(DIM));
+        });
+        return;
+    }
+    ui.add_space(6.0);
+    let cell = vec2(104.0, 84.0);
+    let gap = 6.0;
+    let columns = (((ui.available_width() + gap) / (cell.x + gap)) as usize).max(1);
+    let items: Vec<_> = project
+        .media
+        .iter()
+        .filter(|m| find.is_empty() || m.name.to_lowercase().contains(&find))
+        .cloned()
+        .collect();
+    for row in items.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for m in row {
+                card(app, ui, m, cell);
+            }
+        });
+    }
+}
+
+fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let on = app.pool_pick.contains(&m.id);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &m.name));
+    if !ui.is_rect_visible(r) {
+        return;
+    }
+    let p = ui.painter().clone();
+    if on || resp.hovered() {
+        p.rect_filled(r, 5.0, if on { ACCENT_DARK } else { HOVER });
+    }
+    let pic = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(size.x - 8.0, 56.0));
+    p.rect_filled(pic, 3.0, Color32::BLACK);
+    if app.is_offline(&m.path) {
+        p.rect_filled(pic, 3.0, CLIP_OFFLINE);
+        label_at(&p, pic.center(), Align2::CENTER_CENTER, "Offline", 11.0, BRIGHT);
+    } else if m.has_video() {
+        // The picture a little into the clip says more than a black first frame.
+        if let Some(f) = app.thumbs.get(m, m.duration_us / 10) {
+            let key = format!("pool{}", m.id);
+            let id = texture(app, &key, 1, [f.w, f.h], || f.data.clone());
+            let k = (pic.width() / f.w as f32).min(pic.height() / THUMB_HEIGHT as f32);
+            let at = Rect::from_center_size(pic.center(), vec2(f.w as f32, f.h as f32) * k);
+            p.image(id, at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    } else {
+        let pcm = app.store.open(m);
+        let n = pic.width() as i64;
+        for x in 0..n {
+            let (a, b) = pcm.peak(m.duration_us * x / n, m.duration_us * (x + 1) / n);
+            let c = pic.center().y;
+            let px = pic.left() + x as f32 + 0.5;
+            p.vline(px, c - b * 26.0..=c - a * 26.0 + 1.0, egui::Stroke::new(1.0, GOOD));
+        }
+    }
+    if m.kind != MediaKind::Image {
+        let s = m.duration_us / 1_000_000;
+        let text = format!("{}:{:02}", s / 60, s % 60);
+        let g = p.layout_no_wrap(text, FontId::proportional(10.0), BRIGHT);
+        let b = Rect::from_min_size(pic.max - g.size() - vec2(7.0, 4.0), g.size() + vec2(5.0, 2.0));
+        p.rect_filled(b, 2.0, Color32::from_black_alpha(170));
+        p.galley(b.min + vec2(2.5, 1.0), g, BRIGHT);
+    }
+    let g = fit_text(&p, &m.name, FontId::proportional(11.0), TEXT, size.x - 8.0);
+    p.galley(pos2(r.center().x - g.size().x / 2.0, pic.max.y + 5.0), g, TEXT);
+
+    let resp = resp.on_hover_ui(|ui| {
+        ui.label(egui::RichText::new(&m.name).strong());
+        if m.has_video() {
+            ui.label(format!("{}×{}  {} fps  {}", m.width, m.height, m.fps.label(), m.codec));
+        } else {
+            ui.label(m.codec.clone());
+        }
+        ui.label(egui::RichText::new(m.path.display().to_string()).color(DIM).small());
+    });
+    if resp.clicked() {
+        let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+        if !add {
+            app.pool_pick = vec![m.id];
+        } else if on {
+            app.pool_pick.retain(|i| *i != m.id);
+        } else {
+            app.pool_pick.push(m.id);
+        }
+    }
+    if resp.double_clicked() {
+        app.load_source(m.id);
+    }
+    if resp.drag_started() {
+        if !on {
+            app.pool_pick = vec![m.id];
+        }
+        resp.dnd_set_drag_payload(Payload::Media(m.id));
+    }
+    resp.context_menu(|ui| {
+        if !app.pool_pick.contains(&m.id) {
+            app.pool_pick = vec![m.id];
+        }
+        let picked: Vec<_> = app.pool_pick.iter().map(|i| (*i, None)).collect();
+        if ui.button("Open in Source Viewer").clicked() {
+            app.load_source(m.id);
+            ui.close();
+        }
+        if ui.button("Append to Timeline").clicked() {
+            app.place(picked.clone(), SourceEdit::Append, None);
+            ui.close();
+        }
+        if ui.button("Insert at Playhead").clicked() {
+            app.place(picked.clone(), SourceEdit::Insert, None);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Relink…").clicked() {
+            app.relink_dialog(m.id);
+            ui.close();
+        }
+        if ui.button("Remove from Pool").clicked() {
+            let ids = app.pool_pick.clone();
+            if ids.iter().any(|i| app.doc.project().is_media_used(*i)) {
+                app.complain("This media is used in a timeline. Delete its clips first.");
+            } else {
+                app.edit_project("Remove Media", |p| {
+                    p.media.retain(|m| !ids.contains(&m.id));
+                    Ok(())
+                });
+                if app.source.as_ref().is_some_and(|s| ids.contains(&s.media)) {
+                    app.source = None;
+                    app.viewer = Viewer::Timeline;
+                }
+                app.pool_pick.clear();
+            }
+            ui.close();
+        }
+    });
+}
+
+fn library(app: &mut App, ui: &mut Ui) {
+    let find = app.search.to_lowercase();
+    let mut group = |ui: &mut Ui, title: &str, items: Vec<LibraryItem>| {
+        let items: Vec<_> = items.into_iter().filter(|i| i.label().to_lowercase().contains(&find)).collect();
+        if items.is_empty() {
+            return;
+        }
+        section(ui, title, |ui| {
+            for i in items {
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::click_and_drag());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, i.label()));
+                if resp.hovered() || resp.dragged() {
+                    ui.painter().rect_filled(r, 4.0, HOVER);
+                }
+                let mark = Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 10.0));
+                let c = match i {
+                    LibraryItem::Title | LibraryItem::LowerThird => CLIP_TITLE,
+                    LibraryItem::Solid => CLIP_SOLID,
+                    LibraryItem::Adjustment => CLIP_ADJUST,
+                    LibraryItem::Effect(_) => ACCENT,
+                    LibraryItem::Transition(_) => SELECTED,
+                };
+                ui.painter().rect_filled(mark, 2.0, c);
+                label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, i.label(), 12.5, TEXT);
+                let resp = resp.on_hover_text("Double-click to use it, or drag it to the timeline");
+                if resp.double_clicked() {
+                    app.add_library(i);
+                }
+                resp.dnd_set_drag_payload(Payload::Library(i));
+            }
+        });
+    };
+    use LibraryItem::*;
+    group(ui, "Titles", vec![Title, LowerThird]);
+    group(ui, "Generators", vec![Solid, Adjustment]);
+    group(ui, "Transitions", TransitionKind::VIDEO.into_iter().map(Transition).collect());
+    group(ui, "Effects", EffectKind::ALL.into_iter().map(Effect).collect());
+}

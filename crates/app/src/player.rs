@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Plays a timeline: one thread draws the picture that is due, one keeps the sound queue
+//! filled. The sound device is the clock when there is one, else the system clock. A picture
+//! that comes too late is skipped, the sound never waits.
+
+use crate::audio_out::AudioOut;
+use parking_lot::{Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use yc_core::Project;
+use yc_render::{Image, Levels, Mixer, Renderer};
+
+struct Run {
+    /// Timeline frame at the start of this run and its speed, negative backwards.
+    from: f64,
+    rate: f64,
+    started: Instant,
+    /// Play stops here (or starts over with loop).
+    range: (i64, i64),
+}
+
+struct State {
+    project: Arc<Project>,
+    frame: i64,
+    size: (usize, usize),
+    run: Option<Run>,
+    looping: bool,
+    /// Grows with everything that makes the picture on screen out of date.
+    wanted: u64,
+    forget: bool,
+    quit: bool,
+}
+
+pub struct Shown {
+    pub image: Arc<Image>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub frame: i64,
+    pub serial: u64,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+    shown: Mutex<Option<Shown>>,
+    levels: Mutex<Levels>,
+    /// Pictures drawn and skipped since play started.
+    stats: Mutex<(u64, u64)>,
+    audio: AudioOut,
+    device_clock: AtomicBool,
+}
+
+pub struct Player {
+    shared: Arc<Shared>,
+}
+
+type Notify = Arc<dyn Fn() + Send + Sync>;
+
+impl Run {
+    fn frame(&self, s: &Shared, fps: f64) -> f64 {
+        // At other speeds the queue holds sound that was already sped up, so its time is the
+        // run's time at any rate.
+        let time = if s.device_clock.load(Ordering::Acquire) {
+            s.audio.position().unwrap_or(0.0)
+        } else {
+            self.started.elapsed().as_secs_f64()
+        };
+        self.from + time * self.rate * fps
+    }
+}
+
+impl Player {
+    pub fn new(project: Arc<Project>, audio: AudioOut, mixer: Mixer, notify: Notify) -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                project,
+                frame: 0,
+                size: (640, 360),
+                run: None,
+                looping: false,
+                wanted: 1,
+                forget: false,
+                quit: false,
+            }),
+            wake: Condvar::new(),
+            shown: Mutex::new(None),
+            levels: Default::default(),
+            stats: Default::default(),
+            audio,
+            device_clock: AtomicBool::new(false),
+        });
+        let s = shared.clone();
+        std::thread::Builder::new().name("picture".into()).spawn(move || draw_loop(s, notify)).unwrap();
+        let s = shared.clone();
+        std::thread::Builder::new().name("sound".into()).spawn(move || sound_loop(s, mixer)).unwrap();
+        Self { shared }
+    }
+
+    fn change(&self, f: impl FnOnce(&mut State)) {
+        let mut s = self.shared.state.lock();
+        f(&mut s);
+        s.wanted += 1;
+        self.shared.wake.notify_all();
+    }
+
+    pub fn set_project(&self, p: Arc<Project>) {
+        self.change(|s| s.project = p);
+    }
+
+    /// Media on disk changed: decoded pictures are out of date.
+    pub fn forget_media(&self) {
+        self.change(|s| s.forget = true);
+    }
+
+    pub fn set_size(&self, w: usize, h: usize) {
+        if self.shared.state.lock().size != (w, h) {
+            self.change(|s| s.size = (w, h));
+        }
+    }
+
+    pub fn seek(&self, frame: i64) {
+        self.pause();
+        if self.shared.state.lock().frame != frame {
+            self.change(|s| s.frame = frame.max(0));
+        }
+    }
+
+    pub fn set_loop(&self, on: bool) {
+        self.shared.state.lock().looping = on;
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.shared.state.lock().run.is_some()
+    }
+
+    pub fn rate(&self) -> f64 {
+        self.shared.state.lock().run.as_ref().map_or(0.0, |r| r.rate)
+    }
+
+    /// Plays inside `range`; from its last frame it starts over at the beginning.
+    pub fn play(&self, rate: f64, range: Option<(i64, i64)>) {
+        self.pause();
+        let audio = &self.shared.audio;
+        audio.clear();
+        self.shared.device_clock.store(audio.is_working(), Ordering::Release);
+        *self.shared.stats.lock() = (0, 0);
+        self.change(|s| {
+            let (a, b) = range.unwrap_or((0, s.project.timeline().duration()));
+            if b <= a {
+                return;
+            }
+            if rate > 0.0 && (s.frame >= b - 1 || s.frame < a) {
+                s.frame = a;
+            } else if rate < 0.0 && s.frame <= a {
+                s.frame = b - 1;
+            }
+            s.run = Some(Run { from: s.frame as f64, rate, started: Instant::now(), range: (a, b) });
+        });
+    }
+
+    pub fn pause(&self) {
+        let mut s = self.shared.state.lock();
+        if s.run.is_some() {
+            s.frame = current(&self.shared, &s);
+            s.run = None;
+            s.wanted += 1;
+            self.shared.audio.clear();
+            *self.shared.levels.lock() = Levels::default();
+            self.shared.wake.notify_all();
+        }
+    }
+
+    /// The frame under the playhead now.
+    pub fn frame(&self) -> i64 {
+        current(&self.shared, &self.shared.state.lock())
+    }
+
+    pub fn with_shown<R>(&self, f: impl FnOnce(&Shown) -> R) -> Option<R> {
+        self.shared.shown.lock().as_ref().map(f)
+    }
+
+    pub fn levels(&self) -> Levels {
+        self.shared.levels.lock().clone()
+    }
+
+    pub fn stats(&self) -> (u64, u64) {
+        *self.shared.stats.lock()
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.pause();
+        self.change(|s| s.quit = true);
+    }
+}
+
+fn current(shared: &Shared, s: &State) -> i64 {
+    match &s.run {
+        None => s.frame,
+        Some(r) => {
+            let f = r.frame(shared, s.project.timeline().fps.as_f64()).floor() as i64;
+            f.clamp(r.range.0, r.range.1 - 1)
+        }
+    }
+}
+
+fn draw_loop(shared: Arc<Shared>, notify: Notify) {
+    let mut renderer = Renderer::new(384 << 20);
+    let (mut drawn, mut serial) = ((0u64, i64::MIN), 0);
+    loop {
+        let (project, frame, size, playing, wanted) = {
+            let mut s = shared.state.lock();
+            loop {
+                if s.quit {
+                    return;
+                }
+                if std::mem::take(&mut s.forget) {
+                    renderer.forget_media();
+                }
+                let playing = s.run.is_some();
+                if playing && shared.device_clock.load(Ordering::Acquire) && !shared.audio.is_working() {
+                    // The device went away: go on by the system clock from here.
+                    let from = current(&shared, &s) as f64;
+                    shared.device_clock.store(false, Ordering::Release);
+                    let r = s.run.as_mut().unwrap();
+                    (r.from, r.started) = (from, Instant::now());
+                }
+                if let Some(r) = &s.run {
+                    let at = r.frame(&shared, s.project.timeline().fps.as_f64());
+                    let over = if r.rate > 0.0 { at >= r.range.1 as f64 } else { at < r.range.0 as f64 };
+                    if over {
+                        let (range, rate) = (r.range, r.rate);
+                        shared.audio.clear();
+                        if s.looping {
+                            let from = if rate > 0.0 { range.0 } else { range.1 - 1 } as f64;
+                            s.run = Some(Run { from, rate, started: Instant::now(), range });
+                        } else {
+                            s.frame = if rate > 0.0 { range.1 - 1 } else { range.0 };
+                            s.run = None;
+                            s.wanted += 1;
+                            *shared.levels.lock() = Levels::default();
+                            notify();
+                        }
+                        shared.wake.notify_all();
+                        continue;
+                    }
+                }
+                let frame = current(&shared, &s);
+                // While playing an edit shows with the next frame.
+                if (playing && frame != drawn.1) || (!playing && drawn != (s.wanted, frame)) {
+                    break (s.project.clone(), frame, s.size, playing, s.wanted);
+                }
+                let nap = Duration::from_millis(if playing { 2 } else { 500 });
+                shared.wake.wait_for(&mut s, nap);
+            }
+        };
+        let image = renderer.render(&project, project.timeline(), frame, size.0, size.1);
+        if playing {
+            let mut st = shared.stats.lock();
+            st.0 += 1;
+            if drawn.1 != i64::MIN && st.0 > 1 {
+                st.1 += ((frame - drawn.1).unsigned_abs()).saturating_sub(1).min(100);
+            }
+        }
+        drawn = (wanted, frame);
+        serial += 1;
+        *shared.shown.lock() = Some(Shown { image: Arc::new(image), frame, serial });
+        notify();
+    }
+}
+
+const BLOCK: usize = 1024;
+
+fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
+    let mut out = vec![0.0f32; BLOCK * 2];
+    let mut raw = Vec::new();
+    // Start of the run being fed, and samples made for it.
+    let (mut run, mut made): (Option<Instant>, i64) = (None, 0);
+    loop {
+        let (project, from, rate, range) = {
+            let mut s = shared.state.lock();
+            if s.quit {
+                return;
+            }
+            let device = shared.device_clock.load(Ordering::Acquire);
+            match &s.run {
+                Some(r) if !device || shared.audio.queued() < shared.audio.wanted() => {
+                    if run != Some(r.started) {
+                        run = Some(r.started);
+                        made = 0;
+                    }
+                    (s.project.clone(), r.from, r.rate, r.range)
+                }
+                other => {
+                    let nap = if other.is_some() { 5 } else { 300 };
+                    shared.wake.wait_for(&mut s, Duration::from_millis(nap));
+                    continue;
+                }
+            }
+        };
+        let t = project.timeline();
+        if made == 0 {
+            // Sound that is still being read gets a moment. The device's clock starts with the
+            // first sound, so the picture waits along.
+            let patience = Instant::now() + Duration::from_millis(800);
+            while !mixer.is_ready(&project, t, from as i64) && Instant::now() < patience {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let base = (from * 48_000.0 / t.fps.as_f64()).round() as i64;
+        let k = rate.abs();
+        let n = (BLOCK as f64 * k) as usize;
+        raw.resize(n * 2, 0.0);
+        let done = (made as f64 * k) as i64;
+        let start = if rate > 0.0 { base + done } else { base - done - n as i64 };
+        let levels = mixer.mix(&project, t, start, &mut raw);
+        // Nothing sounds past the end of the range, or the end of a loop would stutter.
+        let (a, b) = (t.fps.frames_to_samples(range.0), t.fps.frames_to_samples(range.1));
+        let outside = |s: i64| s < a || s >= b;
+        for i in 0..BLOCK {
+            let (x0, x1) = ((i as f64 * k) as usize, (((i + 1) as f64 * k) as usize).min(n));
+            let count = (x1 - x0).max(1) as f32;
+            for ch in 0..2 {
+                let sum: f32 = (x0..x1)
+                    .map(|x| if rate > 0.0 { x } else { n - 1 - x })
+                    .filter(|x| !outside(start + *x as i64))
+                    .map(|x| raw[x * 2 + ch])
+                    .sum();
+                out[i * 2 + ch] = sum / count;
+            }
+        }
+        made += BLOCK as i64;
+        let s = shared.state.lock();
+        if s.run.as_ref().map(|r| r.started) == run {
+            shared.audio.push(&out);
+            *shared.levels.lock() = levels;
+        }
+        if !shared.device_clock.load(Ordering::Acquire) {
+            // Nobody takes the sound: keep the meters moving at the right pace.
+            shared.audio.clear();
+            drop(s);
+            std::thread::sleep(Duration::from_secs_f64(BLOCK as f64 / 48_000.0));
+        }
+    }
+}

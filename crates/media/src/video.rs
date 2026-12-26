@@ -189,7 +189,7 @@ impl FramePool {
 
     fn last_frame(&mut self, item: &MediaItem, source: Source, end: i64) -> Option<Arc<Frame>> {
         let mut step = 12;
-        while end > 0 {
+        loop {
             let from = (end - step).max(0);
             let mut d = Decoder::start(item, source.clone(), from)?;
             let mut last = None;

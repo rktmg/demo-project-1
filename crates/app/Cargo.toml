@@ -15,5 +15,12 @@ rfd = "0.18"
 cpal = "0.18"
 fontdb = "0.23"
 
+# On Linux desktops with PulseAudio the ALSA route is unreliable; talk to the server directly.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+
 [dev-dependencies]
 egui_kittest = "0.38"
+
+[lints]
+workspace = true
