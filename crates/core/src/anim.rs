@@ -130,6 +130,30 @@ impl Anim {
         }
     }
 
+    /// Takes out keys that straight lines between their neighbours replace to within
+    /// `tolerance`, as after recording a movement by hand.
+    pub fn simplify(&mut self, range: std::ops::RangeInclusive<i64>, tolerance: f64) {
+        fn keep(k: &[Key], tolerance: f64, out: &mut Vec<i64>) {
+            let (Some(a), Some(b)) = (k.first(), k.last()) else { return };
+            let off = |x: &Key| {
+                let t = (x.frame - a.frame) as f64 / (b.frame - a.frame).max(1) as f64;
+                (x.value - a.value - (b.value - a.value) * t).abs()
+            };
+            let far = (1..k.len().saturating_sub(1)).max_by(|i, j| off(&k[*i]).total_cmp(&off(&k[*j])));
+            match far.filter(|i| off(&k[*i]) > tolerance) {
+                Some(i) => {
+                    keep(&k[..=i], tolerance, out);
+                    keep(&k[i..], tolerance, out);
+                }
+                None => out.extend([a.frame, b.frame]),
+            }
+        }
+        let part: Vec<Key> = self.keys.iter().copied().filter(|k| range.contains(&k.frame)).collect();
+        let mut stay = Vec::new();
+        keep(&part, tolerance, &mut stay);
+        self.keys.retain(|k| !range.contains(&k.frame) || stay.contains(&k.frame));
+    }
+
     pub fn prev_key(&self, frame: i64) -> Option<i64> {
         self.keys.iter().rev().find(|k| k.frame < frame).map(|k| k.frame)
     }
@@ -142,6 +166,18 @@ impl Anim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_movement_needs_few_keys() {
+        let mut a = Anim::default();
+        let f = |i: i64| if i < 40 { 0.0 } else if i < 60 { (i - 40) as f64 * -0.5 } else { -10.0 };
+        (0..=100).for_each(|i| a.set_key(i, f(i)));
+        a.set_key(150, 3.0);
+        a.simplify(0..=100, 0.2);
+        assert!(a.keys.len() <= 6, "{}", a.keys.len());
+        assert!((0..=100).all(|i| (a.at(i) - f(i)).abs() <= 0.5));
+        assert_eq!(a.at(150), 3.0);
+    }
 
     #[test]
     fn interpolates_and_holds_the_ends() {

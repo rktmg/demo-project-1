@@ -117,10 +117,32 @@ fn add_print(out: &mut Print, p: &Project, t: &Timeline, frame: i64, only: Optio
     }
 }
 
-/// Tracks that sound: solo wins over everything that is not soloed, mute always wins.
+/// The ways out of a track that are open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    /// Into its bus or the main mix.
+    pub main: bool,
+    pub sends: Vec<bool>,
+}
+
+/// What of every audio track is heard: solo wins over everything that is not soloed, mute
+/// always wins. A soloed bus lets through what goes into it.
+pub fn heard(t: &Timeline) -> Vec<Heard> {
+    let solo = t.audio.iter().any(|t| t.solo) || t.buses.iter().any(|b| b.solo);
+    let bus = |id: Id, alone: bool| t.bus(id).is_some_and(|b| !b.muted && (alone || b.solo));
+    t.audio
+        .iter()
+        .map(|x| {
+            let alone = !solo || x.solo;
+            let main = !x.muted && x.output.filter(|o| t.bus(*o).is_some()).map_or(alone, |o| bus(o, alone));
+            Heard { main, sends: x.sends.iter().map(|s| !x.muted && bus(s.bus, alone)).collect() }
+        })
+        .collect()
+}
+
+/// Tracks that sound.
 pub fn audible(t: &Timeline) -> Vec<bool> {
-    let solo = t.audio.iter().any(|t| t.solo);
-    t.audio.iter().map(|t| !t.muted && (!solo || t.solo)).collect()
+    heard(t).into_iter().map(|h| h.main || h.sends.contains(&true)).collect()
 }
 
 #[cfg(test)]

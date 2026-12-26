@@ -3,6 +3,7 @@
 //! place at the end: a cancelled or failed export leaves an older file alone.
 
 use crate::audio::Mixer;
+use crate::loudness::Loudness;
 use crate::engine::{Engine, Output};
 use crate::image::Picture;
 use crate::renderer::Renderer;
@@ -332,7 +333,14 @@ pub struct Progress {
     pub total: i64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// What came out: loudness in LUFS and true peak in dBTP of the sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Report {
+    pub loudness: f64,
+    pub peak: f64,
+}
+
+#[derive(Debug, PartialEq)]
 pub enum ExportError {
     Cancelled,
     Failed(String),
@@ -373,7 +381,7 @@ pub fn export(
     engine: &Arc<Engine>,
     cancel: &AtomicBool,
     mut progress: impl FnMut(Progress),
-) -> Result<(), ExportError> {
+) -> Result<Report, ExportError> {
     let t = project.timelines.get(timeline).ok_or(ExportError::Failed("No such timeline".into()))?;
     let (first, end) = s.range;
     let total = end - first;
@@ -407,30 +415,10 @@ pub fn export(
     }
 
     // Sound first: it is quick, and the encoder can then read it as a file.
+    let mut report = Report { loudness: -70.0, peak: -120.0 };
     if s.format.has_sound() {
-        let mixer = Mixer::new(store.clone());
-        for pcm in mixer.prepare(project, t) {
-            while !pcm.is_done() {
-                if stop() {
-                    return Err(ExportError::Cancelled);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        }
-        let mut f = BufWriter::new(std::fs::File::create(&wav).map_err(failed("Sound"))?);
-        let mut block = vec![0.0f32; 4800 * 2];
-        let (mut at, last) = (t.fps.frames_to_samples(first), t.fps.frames_to_samples(end));
-        while at < last {
-            if stop() {
-                return Err(ExportError::Cancelled);
-            }
-            let n = (last - at).min(4800) as usize;
-            mixer.mix(project, t, at, &mut block[..n * 2]);
-            let bytes: Vec<u8> = block[..n * 2].iter().flat_map(|v| v.to_le_bytes()).collect();
-            f.write_all(&bytes).map_err(failed("Sound"))?;
-            at += n as i64;
-        }
-        f.flush().map_err(failed("Sound"))?;
+        let sound = write_sound(project, timeline, s, store, &wav, &stop)?;
+        (report.loudness, report.peak) = (sound.0.max(-70.0), sound.1);
     }
 
     let (from, to) = (t.fps.frames_to_us(first), t.fps.frames_to_us(end));
@@ -573,7 +561,112 @@ pub fn export(
         std::fs::write(s.path.with_extension("srt"), to_srt(&cues)).map_err(failed("Subtitles"))?;
     }
     progress(Progress { done: total, total });
-    Ok(())
+    Ok(report)
+}
+
+/// Mixes the range into a file of raw floats, brought to the wanted loudness. Returns its
+/// loudness and true peak.
+fn write_sound(project: &Project, timeline: usize, s: &ExportSettings, store: &PcmStore, to: &Path, stop: &dyn Fn() -> bool) -> Result<(f64, f64), ExportError> {
+    let p = Arc::new(project.clone());
+    let t = &p.timelines[timeline];
+    let mut mixer = Mixer::new(store.clone());
+    for pcm in mixer.prepare(&p, t) {
+        while !pcm.is_done() {
+            if stop() {
+                return Err(ExportError::Cancelled);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    const BLOCK: usize = 4800;
+    let save = |f: &mut BufWriter<std::fs::File>, block: &[f32]| {
+        let bytes: Vec<u8> = block.iter().flat_map(|v| v.to_le_bytes()).collect();
+        f.write_all(&bytes).map_err(failed("Sound"))
+    };
+    let raw = to.with_extension("raw.f32");
+    let _scratch = Scratch(vec![raw.clone()]);
+    let mut f = BufWriter::new(std::fs::File::create(&raw).map_err(failed("Sound"))?);
+    let mut meter = Loudness::default();
+    let mut block = vec![0.0f32; BLOCK * 2];
+    let (first, last) = (t.fps.frames_to_samples(s.range.0), t.fps.frames_to_samples(s.range.1));
+    let mut at = first;
+    while at < last {
+        if stop() {
+            return Err(ExportError::Cancelled);
+        }
+        let n = ((last - at) as usize).min(BLOCK);
+        mixer.mix(&p, t, at, &mut block[..n * 2]);
+        meter.push(&block[..n * 2]);
+        save(&mut f, &block[..n * 2])?;
+        at += n as i64;
+    }
+    f.flush().map_err(failed("Sound"))?;
+    let total = (last - first) as usize;
+    // Runs the file through a gain and a limiter; `target` writes the result.
+    let finish = |gain: f64, ceiling: f64, target: Option<&Path>| -> Result<Loudness, ExportError> {
+        let mut input = std::io::BufReader::new(std::fs::File::open(&raw).map_err(failed("Sound"))?);
+        let mut output = match target {
+            Some(t) => Some(BufWriter::new(std::fs::File::create(t).map_err(failed("Sound"))?)),
+            None => None,
+        };
+        let mut limiter = crate::dsp::make(yc_core::AudioFxKind::Limiter);
+        let mut meter = Loudness::default();
+        let mut skip = limiter.latency();
+        let (mut read, mut wrote) = (0, 0);
+        let mut bytes = vec![0u8; BLOCK * 8];
+        while wrote < total {
+            if stop() {
+                return Err(ExportError::Cancelled);
+            }
+            let n = (total - read).min(BLOCK);
+            input.read_exact(&mut bytes[..n * 8]).map_err(failed("Sound"))?;
+            read += n;
+            let mut x = vec![0.0f32; BLOCK * 2];
+            x.iter_mut().zip(bytes[..n * 8].chunks_exact(4)).for_each(|(o, b)| *o = f32::from_le_bytes(b.try_into().unwrap()));
+            limiter.run(&mut x, &[gain as f32, ceiling as f32, 80.0], None);
+            let from = skip.min(BLOCK);
+            skip -= from;
+            let to = BLOCK.min(from + total - wrote);
+            meter.push(&x[from * 2..to * 2]);
+            if let Some(f) = &mut output {
+                save(f, &x[from * 2..to * 2])?;
+            }
+            wrote += to - from;
+        }
+        if let Some(mut f) = output {
+            f.flush().map_err(failed("Sound"))?;
+        }
+        Ok(meter)
+    };
+    let was = meter.integrated();
+    let Some(want) = s.loudness.filter(|_| was > -70.0) else {
+        if meter.true_peak() <= 0.0 {
+            std::fs::rename(&raw, to).map_err(failed("Sound"))?;
+            return Ok((was, meter.true_peak()));
+        }
+        // Too loud for a file of whole numbers: cut as the speakers do.
+        let mut bytes = std::fs::read(&raw).map_err(failed("Sound"))?;
+        for b in bytes.chunks_exact_mut(4) {
+            let v = f32::from_le_bytes(b.try_into().unwrap()).clamp(-1.0, 1.0);
+            b.copy_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(to, bytes).map_err(failed("Sound"))?;
+        return Ok((was, meter.true_peak()));
+    };
+    // The limiter takes some loudness away and lets peaks between samples through; both are
+    // measured and made up for.
+    let (mut gain, mut ceiling) = (want - was, -1.2);
+    for _ in 0..4 {
+        let m = finish(gain, ceiling, None)?;
+        let (off, over) = (want - m.integrated(), m.true_peak() + 1.0);
+        if off.abs() < 0.1 && over <= 0.0 {
+            break;
+        }
+        gain += off.clamp(-6.0, 6.0);
+        ceiling -= over.max(0.0);
+    }
+    let m = finish(gain, ceiling, Some(to))?;
+    Ok((m.integrated(), m.true_peak()))
 }
 
 pub fn save_png(img: &Picture, path: &Path) -> Result<(), String> {

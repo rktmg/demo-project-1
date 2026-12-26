@@ -4,7 +4,7 @@
 
 use crate::anim::Anim;
 use crate::effects::{defaults, list, n, on, pick, repair_values, EffectParam};
-use crate::model::Id;
+use crate::model::{Id, Timeline};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -57,6 +57,28 @@ audio_effects! {
     PitchShift "Pitch" [n("Semitones", -24.0, 24.0, 0.0), n("Cents", -100.0, 100.0, 0.0),];
     Utility "Channel Tools" [n("Gain", -60.0, 24.0, 0.0), on("Invert Left", false), on("Invert Right", false), on("Swap Sides", false), on("Mono", false),];
     Plugin "Plug-in" [];
+}
+
+impl AudioFxKind {
+    /// Families for menus.
+    pub const GROUPS: &'static [(&'static str, &'static [AudioFxKind])] = &[
+        ("Tone", &[AudioFxKind::Equalizer, AudioFxKind::Distortion]),
+        (
+            "Dynamics",
+            &[AudioFxKind::Compressor, AudioFxKind::Limiter, AudioFxKind::Gate, AudioFxKind::Ducker],
+        ),
+        (
+            "Repair",
+            &[AudioFxKind::VoiceIsolation, AudioFxKind::NoiseReduction, AudioFxKind::DeEsser, AudioFxKind::DeHum],
+        ),
+        ("Space", &[AudioFxKind::Reverb, AudioFxKind::Delay, AudioFxKind::Chorus, AudioFxKind::Flanger]),
+        ("Tools", &[AudioFxKind::StereoWidth, AudioFxKind::PitchShift, AudioFxKind::Utility]),
+    ];
+
+    /// Whether the effect can listen to another track.
+    pub fn takes_key(self) -> bool {
+        matches!(self, AudioFxKind::Ducker | AudioFxKind::Compressor)
+    }
 }
 
 /// A plug-in file and the plug-in inside it.
@@ -214,9 +236,33 @@ impl Bus {
     }
 }
 
+impl Timeline {
+    pub fn add_bus(&mut self, name: impl Into<String>) -> Id {
+        let id = self.new_id();
+        self.buses.push(Bus::new(id, name));
+        id
+    }
+
+    /// Removes a bus; what went into it goes to the main mix.
+    pub fn remove_bus(&mut self, id: Id) {
+        self.buses.retain(|b| b.id != id);
+        for t in &mut self.audio {
+            t.output = t.output.filter(|o| *o != id);
+            t.sends.retain(|s| s.bus != id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_effect_is_in_one_group() {
+        for k in AudioFxKind::ALL.iter().filter(|k| **k != AudioFxKind::Plugin) {
+            assert_eq!(AudioFxKind::GROUPS.iter().filter(|g| g.1.contains(k)).count(), 1, "{k:?}");
+        }
+    }
 
     #[test]
     fn presets_name_values_that_exist() {

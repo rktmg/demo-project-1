@@ -305,11 +305,12 @@ fn sound_mixes_exactly() {
     let (mut p, m) = project(&wav);
     let a = place(&mut p, m, (24, 72), 0)[0];
     let b = place(&mut p, m, (24, 72), 48)[0];
-    let mixer = Mixer::new(PcmStore::new());
-    mixer.prepare(&p, p.timeline()).iter().for_each(|s| s.wait());
+    let store = PcmStore::new();
+    Mixer::new(store.clone()).prepare(&p, p.timeline()).iter().for_each(|s| s.wait());
     let mix = |p: &Project, at: i64, n: usize| {
         let mut out = vec![0.0; n * 2];
-        let l = mixer.mix(p, p.timeline(), at, &mut out);
+        let p = Arc::new(p.clone());
+        let l = Mixer::new(store.clone()).mix(&p, p.timeline(), at, &mut out);
         (out, l)
     };
     let near = |a: f32, b: f32| (a - b).abs() < 0.002;

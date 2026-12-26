@@ -7,12 +7,12 @@ use crate::audio_out::AudioOut;
 use parking_lot::{Condvar, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use std::sync::atomic::AtomicU64;
 use yc_core::eval::{print, Print};
 use yc_core::Project;
-use yc_render::{Engine, Levels, Mixer, Picture, Renderer};
+use yc_render::{Engine, Levels, Loudness, Mixer, Picture, Renderer};
 
 /// The picture engine. It is made by the first thread that needs it, so the window does not
 /// wait for the graphics card, and made anew when the settings change.
@@ -92,6 +92,10 @@ struct State {
     size: (usize, usize),
     run: Option<Run>,
     looping: bool,
+    /// The strip whose sound is looked at.
+    tap: Option<yc_core::Id>,
+    /// A moment of sound to play while the playhead is dragged.
+    scrub: Option<i64>,
     /// Grows with everything that makes the picture on screen out of date.
     wanted: u64,
     forget: bool,
@@ -105,11 +109,29 @@ pub struct Shown {
     pub serial: u64,
 }
 
+/// Loudness of what was played since the last start: momentary, short-term, integrated and
+/// range in LUFS and LU, true peak in dBTP.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    pub momentary: f64,
+    pub short: f64,
+    pub integrated: f64,
+    pub range: f64,
+    pub peak: f64,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self { momentary: -120.0, short: -120.0, integrated: -120.0, range: 0.0, peak: -120.0 }
+    }
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     shown: Mutex<Option<Shown>>,
     levels: Mutex<Levels>,
+    reading: Mutex<Reading>,
     /// Pictures drawn and skipped since play started.
     stats: Mutex<(u64, u64)>,
     audio: AudioOut,
@@ -149,6 +171,8 @@ impl Player {
                 size: (640, 360),
                 run: None,
                 looping: false,
+                scrub: None,
+                tap: None,
                 wanted: 1,
                 forget: false,
                 quit: false,
@@ -156,6 +180,7 @@ impl Player {
             wake: Condvar::new(),
             shown: Mutex::new(None),
             levels: Default::default(),
+            reading: Default::default(),
             stats: Default::default(),
             audio,
             device_clock: AtomicBool::new(false),
@@ -290,6 +315,34 @@ impl Player {
         self.shared.levels.lock().clone()
     }
 
+    pub fn set_tap(&self, id: Option<yc_core::Id>) {
+        self.shared.state.lock().tap = id;
+    }
+
+    pub fn loudness(&self) -> Reading {
+        *self.shared.reading.lock()
+    }
+
+    /// Plays a short moment of the sound under a frame, as when tape is moved by hand.
+    pub fn scrub(&self, frame: i64) {
+        let mut s = self.shared.state.lock();
+        if s.run.is_none() && self.shared.audio.is_working() {
+            s.scrub = Some(frame);
+            self.shared.wake.notify_all();
+        }
+    }
+
+    /// When the first frame of this run was heard, and that frame.
+    pub fn began(&self) -> Option<(Instant, f64)> {
+        let s = self.shared.state.lock();
+        let r = s.run.as_ref()?;
+        if !self.shared.device_clock.load(Ordering::Acquire) {
+            return Some((r.started, r.from));
+        }
+        let at = self.shared.audio.position().filter(|p| *p > 0.05)?;
+        Some((Instant::now().checked_sub(Duration::from_secs_f64(at / r.rate.abs()))?, r.from))
+    }
+
     pub fn stats(&self) -> (u64, u64) {
         *self.shared.stats.lock()
     }
@@ -417,17 +470,19 @@ fn draw_loop(shared: Arc<Shared>, notify: Notify) {
 
 const BLOCK: usize = 1024;
 
-fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
+fn sound_loop(shared: Arc<Shared>, mut mixer: Mixer) {
     let mut out = vec![0.0f32; BLOCK * 2];
     let mut raw = Vec::new();
     // Start of the run being fed, and samples made for it.
     let (mut run, mut made): (Option<Instant>, i64) = (None, 0);
+    let mut meter = Loudness::default();
     loop {
         let (project, from, rate, range) = {
             let mut s = shared.state.lock();
             if s.quit {
                 return;
             }
+            mixer.tap = s.tap;
             let device = shared.device_clock.load(Ordering::Acquire);
             match &s.run {
                 Some(r) if !device || shared.audio.queued() < shared.audio.wanted() => {
@@ -436,6 +491,12 @@ fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
                         made = 0;
                     }
                     (s.project.clone(), r.from, r.rate, r.range)
+                }
+                None if s.scrub.is_some() => {
+                    let (project, frame) = (s.project.clone(), s.scrub.take().unwrap());
+                    drop(s);
+                    scrub(&shared, &mut mixer, &project, frame);
+                    continue;
                 }
                 other => {
                     let nap = if other.is_some() { 5 } else { 300 };
@@ -446,6 +507,7 @@ fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
         };
         let t = project.timeline();
         if made == 0 {
+            meter = Loudness::default();
             // Sound that is still being read gets a moment. The device's clock starts with the
             // first sound, so the picture waits along.
             let patience = Instant::now() + Duration::from_millis(800);
@@ -453,6 +515,8 @@ fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+        // Backwards every block is a jump; warming up each time would take too long.
+        mixer.warm = rate > 0.0;
         let base = (from * 48_000.0 / t.fps.as_f64()).round() as i64;
         let k = rate.abs();
         let n = (BLOCK as f64 * k) as usize;
@@ -475,11 +539,18 @@ fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
                 out[i * 2 + ch] = sum / count;
             }
         }
+        meter.push(&out);
+        out.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
         made += BLOCK as i64;
         let s = shared.state.lock();
         if s.run.as_ref().map(|r| r.started) == run {
             shared.audio.push(&out);
             *shared.levels.lock() = levels;
+            // The integrated value looks at everything so far; a few times a second is enough.
+            let whole = made / BLOCK as i64 % 8 == 1;
+            let mut r = shared.reading.lock();
+            let (integrated, range) = if whole { (meter.integrated(), meter.range()) } else { (r.integrated, r.range) };
+            *r = Reading { momentary: meter.momentary(), short: meter.short_term(), integrated, range, peak: meter.true_peak() };
         }
         if !shared.device_clock.load(Ordering::Acquire) {
             // Nobody takes the sound: keep the meters moving at the right pace.
@@ -487,5 +558,30 @@ fn sound_loop(shared: Arc<Shared>, mixer: Mixer) {
             drop(s);
             std::thread::sleep(Duration::from_secs_f64(BLOCK as f64 / 48_000.0));
         }
+    }
+}
+
+/// Plays 60 ms from a frame on, with soft ends.
+fn scrub(shared: &Shared, mixer: &mut Mixer, project: &Arc<Project>, frame: i64) {
+    const N: usize = 2880;
+    const SOFT: usize = 240;
+    if shared.audio.queued() > N {
+        return;
+    }
+    let t = project.timeline();
+    let mut buf = vec![0.0f32; N * 2];
+    mixer.warm = false;
+    mixer.mix(project, t, t.fps.frames_to_samples(frame), &mut buf);
+    for i in 0..SOFT {
+        let g = i as f32 / SOFT as f32;
+        for ch in 0..2 {
+            buf[i * 2 + ch] *= g;
+            buf[(N - 1 - i) * 2 + ch] *= g;
+        }
+    }
+    buf.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
+    let s = shared.state.lock();
+    if s.run.is_none() {
+        shared.audio.push(&buf);
     }
 }
