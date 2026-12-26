@@ -33,4 +33,4 @@ pub use loudness::Loudness;
 pub use lut::{load as load_lut, Cube};
 pub use renderer::Renderer;
 pub use scopes::{scope, ScopeKind};
-pub use text::{At, TextEngine};
+pub use text::{At, TextEngine, DEVANAGARI};

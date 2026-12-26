@@ -82,3 +82,4 @@ Rules worth knowing before changing something:
 ## Licence
 
 [GPL-3.0-or-later](LICENSE.md). FFmpeg is a separate program with its own licence and is not part of this repository.
+The Devanagari font in `crates/render/fonts` is Noto Sans Devanagari, under the SIL Open Font License.

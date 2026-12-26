@@ -1101,8 +1101,21 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     }
     let mut badge = rect.right() - 6.0;
     if rect.width() > 90.0 {
-        for (yes, label) in [(!c.effects.is_empty(), "fx"), (c.is_animated(), "◆"), (c.is_graded(), "●")] {
+        for (yes, label, keys) in [(!c.effects.is_empty(), "fx", false), (c.is_animated(), "", true), (c.is_graded(), "", false)] {
             if yes {
+                if label.is_empty() {
+                    // A diamond for keyframes, a dot for a grade.
+                    badge -= 8.0;
+                    let at = pos2(badge + 4.0, name_y);
+                    if keys {
+                        let d = |x: f32, y: f32| at + vec2(x, y) * 4.5;
+                        cp.add(Shape::convex_polygon(vec![d(0.0, -1.0), d(1.0, 0.0), d(0.0, 1.0), d(-1.0, 0.0)], th().bright, Stroke::NONE));
+                    } else {
+                        cp.circle_filled(at, 3.2, th().bright);
+                    }
+                    badge -= 7.0;
+                    continue;
+                }
                 let g = cp.layout_no_wrap(label.into(), FontId::proportional(10.0), th().bright);
                 badge -= g.size().x;
                 let at = pos2(badge, name_y - g.size().y / 2.0);

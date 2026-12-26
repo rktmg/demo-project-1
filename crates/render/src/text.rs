@@ -75,6 +75,7 @@ impl Default for TextEngine {
         if fonts.db().is_empty() {
             own_font(fonts.db_mut());
         }
+        own_devanagari(fonts.db_mut());
         Self::with(fonts)
     }
 }
@@ -85,6 +86,17 @@ fn own_font(db: &mut cosmic_text::fontdb::Database) {
     let name = db.faces().next().and_then(|f| f.families.first()).map(|f| f.0.clone());
     if let Some(name) = name {
         db.set_sans_serif_family(name);
+    }
+}
+
+/// The Devanagari letters that come along, regular and bold: Nepali titles look the same
+/// everywhere, also where the system has no font for them.
+pub const DEVANAGARI: [&[u8]; 2] =
+    [include_bytes!("../fonts/NotoSansDevanagari-Regular.ttf"), include_bytes!("../fonts/NotoSansDevanagari-Bold.ttf")];
+
+fn own_devanagari(db: &mut cosmic_text::fontdb::Database) {
+    if !db.faces().any(|f| f.families.iter().any(|n| n.0 == "Noto Sans Devanagari")) {
+        DEVANAGARI.iter().for_each(|d| db.load_font_data(d.to_vec()));
     }
 }
 
@@ -459,9 +471,16 @@ mod tests {
     fn a_computer_without_fonts_still_writes() {
         let mut db = cosmic_text::fontdb::Database::new();
         own_font(&mut db);
+        own_devanagari(&mut db);
         let mut e = TextEngine::with(FontSystem::new_with_locale_and_db("en-US".into(), db));
         assert!(ink(&mut e, &Title { text: "Hello World".into(), ..Title::default() }, 50).0 > 500.0);
         assert!(ink(&mut e, &Title { text: "Hello".into(), font: "Not Here".into(), bold: true, ..Title::default() }, 50).0 > 200.0);
+        // Missing letters are boxes of one width; real ones differ.
+        let mut width = |s: &str| {
+            let t = Title { text: s.into(), ..Title::default() };
+            e.outlines(&t).iter().flatten().flatten().map(|p| p.0).fold(f32::MIN, f32::max)
+        };
+        assert!((width("ककक") - width("ररर")).abs() > 1e-3);
     }
 
     #[test]

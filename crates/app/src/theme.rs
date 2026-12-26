@@ -164,6 +164,7 @@ pub fn apply(ctx: &egui::Context) {
 /// in Nepali or Japanese are readable in the interface.
 pub fn load_fonts(ctx: &egui::Context, db: &fontdb::Database) {
     let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("own devanagari".into(), Arc::new(egui::FontData::from_static(yc_render::DEVANAGARI[0])));
     let mut add = |name: &str, families: &[&str], first: bool| {
         for f in families {
             let q = fontdb::Query { families: &[fontdb::Family::Name(f)], ..Default::default() };
@@ -207,5 +208,8 @@ pub fn load_fonts(ctx: &egui::Context, db: &fontdb::Database) {
         &["Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", "IPAGothic", "WenQuanYi Zen Hei"],
         false,
     );
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts.families.entry(family).or_default().push("own devanagari".into());
+    }
     ctx.set_fonts(fonts);
 }
