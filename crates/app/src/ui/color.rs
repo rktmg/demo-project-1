@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Color page: wheels, adjustments, curves, scopes and a strip of the timeline's clips.
 
-use super::inspector::{change, param};
+use super::inspector::{change, slot_row};
 use super::widgets::*;
 use crate::app::*;
 use crate::theme::*;
@@ -41,14 +41,14 @@ pub fn controls(app: &mut App, ui: &mut Ui) {
         if let Some(c) = &clip {
             if ui.button("Reset Grade").clicked() {
                 change(app, "Reset Grade", &[c.id], false, |c| {
-                    c.params.copy_from(&Params::default(), |p| p.is_grade());
-                    c.curves = Default::default();
+                    c.grade = Grade::default();
                 });
             }
         }
     });
     let Some(clip) = clip else { return };
     let ids = [clip.id];
+    let node = clip.grade.nodes.first().cloned().unwrap_or_else(|| GradeNode::new(1));
     let local = app.playhead().clamp(clip.start, clip.end() - 1) - clip.start;
     egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
@@ -64,19 +64,19 @@ pub fn controls(app: &mut App, ui: &mut Ui) {
                         ui.set_width(138.0);
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(title).strong());
-                            let changed = ch.iter().chain([&y]).any(|p| clip.params.anim(*p).is_some());
+                            let changed = ch.iter().chain([&y]).any(|p| node.params.anim(*p).is_some());
                             if changed && sized_icon(ui, Icon::Reset, false, "Reset", 16.0).clicked() {
                                 change(app, &format!("Reset {title}"), &ids, false, |c| {
-                                    ch.iter().chain([&y]).for_each(|p| c.params.reset(*p));
+                                    ch.iter().chain([&y]).for_each(|p| c.grade.node_mut(0).params.reset(*p));
                                 });
                             }
                         });
-                        let now = ch.map(|p| clip.params.at(p, local) as f32 - middle);
+                        let now = ch.map(|p| node.params.at(p, local) as f32 - middle);
                         let (new, r) = wheel(ui, 132.0, position(now, scale), title);
                         if let Some(at) = new {
                             let b = balance(at, scale);
                             change(app, title, &ids, true, |c| {
-                                ch.iter().zip(b).for_each(|(p, v)| c.params.set(*p, local, (v + middle) as f64));
+                                ch.iter().zip(b).for_each(|(p, v)| c.grade.node_mut(0).params.set(*p, local, (v + middle) as f64));
                             });
                         }
                         if r.drag_stopped() || r.double_clicked() {
@@ -84,17 +84,17 @@ pub fn controls(app: &mut App, ui: &mut Ui) {
                         }
                         // The master level under the wheel, and the numbers of each channel.
                         let i = y.info();
-                        let mut v = clip.params.at(y, local);
+                        let mut v = node.params.at(y, local);
                         ui.spacing_mut().slider_width = 132.0;
                         let (lo, hi) = if title == "Gain" { (0.0, 2.0) } else { (-0.5, 0.5) };
                         let s = ui.add(egui::Slider::new(&mut v, lo..=hi).show_value(false).trailing_fill(false)).named(title);
                         let s = s.on_hover_text(format!("{title}: all channels"));
                         if s.changed() {
-                            change(app, title, &ids, true, |c| c.params.set(y, local, v));
+                            change(app, title, &ids, true, |c| c.grade.node_mut(0).params.set(y, local, v));
                         }
                         if s.double_clicked() {
                             app.doc.commit();
-                            change(app, title, &ids, false, |c| c.params.reset(y));
+                            change(app, title, &ids, false, |c| c.grade.node_mut(0).params.reset(y));
                         }
                         if s.drag_stopped() {
                             app.doc.commit();
@@ -105,13 +105,13 @@ pub fn controls(app: &mut App, ui: &mut Ui) {
                             ui.spacing_mut().button_padding.x = 1.0;
                             let colors = [TEXT, DANGER, GOOD, ACCENT];
                             for (p, c) in [y].iter().chain(&ch).zip(colors) {
-                                let mut v = clip.params.at(*p, local);
+                                let mut v = node.params.at(*p, local);
                                 ui.visuals_mut().override_text_color = Some(c);
                                 let d = egui::DragValue::new(&mut v).speed(i.step).range(i.min..=i.max).fixed_decimals(2);
                                 let r = ui.add_sized([31.0, 18.0], d).named(p.info().label);
                                 if r.changed() {
                                     let live = ui.input(|i| i.pointer.any_down());
-                                    change(app, title, &ids, live, |c| c.params.set(*p, local, v));
+                                    change(app, title, &ids, live, |c| c.grade.node_mut(0).params.set(*p, local, v));
                                 }
                                 if r.drag_stopped() {
                                     app.doc.commit();
@@ -133,16 +133,16 @@ pub fn controls(app: &mut App, ui: &mut Ui) {
                         (Shadows, "Shadows"),
                         (Highlights, "Highlights"),
                     ] {
-                        param(app, ui, &ids, &clip, p, l);
+                        slot_row(app, ui, &ids, &clip, Slot::Grade(0, p), l);
                     }
                 });
-                ui.vertical(|ui| curves(app, ui, &clip));
+                ui.vertical(|ui| curves(app, ui, &clip, &node));
             });
         });
     });
 }
 
-fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
+fn curves(app: &mut App, ui: &mut Ui, clip: &Clip, node: &GradeNode) {
     let names = ["Luma", "Red", "Green", "Blue"];
     let colors = [BRIGHT, DANGER, GOOD, ACCENT];
     ui.horizontal(|ui| {
@@ -153,9 +153,9 @@ fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
                 app.curve_channel = i;
             }
         }
-        if !clip.curves[app.curve_channel].is_identity() && sized_icon(ui, Icon::Reset, false, "Reset the curve", 16.0).clicked() {
+        if !node.curves[app.curve_channel].is_identity() && sized_icon(ui, Icon::Reset, false, "Reset the curve", 16.0).clicked() {
             let k = app.curve_channel;
-            change(app, "Reset Curve", &[clip.id], false, |c| c.curves[k] = Default::default());
+            change(app, "Reset Curve", &[clip.id], false, |c| c.grade.node_mut(0).curves[k] = Default::default());
         }
     });
     let k = app.curve_channel;
@@ -170,11 +170,11 @@ fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
     }
     let to = |q: (f32, f32)| pos2(r.left() + q.0 * r.width(), r.bottom() - q.1 * r.height());
     let from = |q: egui::Pos2| ((q.x - r.left()) / r.width(), (r.bottom() - q.y) / r.height());
-    for i in (0..4).filter(|i| *i != k && !clip.curves[*i].is_identity()).chain([k]) {
-        let pts = (0..=90).map(|x| to((x as f32 / 90.0, clip.curves[i].eval(x as f32 / 90.0)))).collect();
+    for i in (0..4).filter(|i| *i != k && !node.curves[*i].is_identity()).chain([k]) {
+        let pts = (0..=90).map(|x| to((x as f32 / 90.0, node.curves[i].eval(x as f32 / 90.0)))).collect();
         p.add(Shape::line(pts, Stroke::new(if i == k { 1.8 } else { 1.0 }, colors[i].gamma_multiply(if i == k { 1.0 } else { 0.4 }))));
     }
-    let curve = &clip.curves[k];
+    let curve = &node.curves[k];
     let mouse = resp.interact_pointer_pos().or(resp.hover_pos());
     let near = mouse.and_then(|m| {
         let d = curve.points.iter().map(|q| to(*q).distance(m)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1))?;
@@ -193,7 +193,7 @@ fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
         app.doc.begin("Edit Curve");
         if near.is_none() {
             change(app, "Edit Curve", &[clip.id], true, |c| {
-                c.curves[k].insert(x, y);
+                c.grade.node_mut(0).curves[k].insert(x, y);
             });
         }
         ui.data_mut(|d| d.insert_temp(held, index));
@@ -201,8 +201,8 @@ fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
         if let (Some(m), Some(i)) = (resp.interact_pointer_pos(), ui.data(|d| d.get_temp::<usize>(held))) {
             let (x, y) = from(m);
             change(app, "Edit Curve", &[clip.id], true, |c| {
-                if i < c.curves[k].points.len() {
-                    c.curves[k].move_point(i, x, y);
+                if i < c.grade.node_mut(0).curves[k].points.len() {
+                    c.grade.node_mut(0).curves[k].move_point(i, x, y);
                 }
             });
         }
@@ -211,7 +211,7 @@ fn curves(app: &mut App, ui: &mut Ui, clip: &Clip) {
         app.doc.commit();
     }
     if let (true, Some(i)) = (resp.secondary_clicked() || resp.double_clicked(), near) {
-        change(app, "Remove Curve Point", &[clip.id], false, |c| c.curves[k].remove(i));
+        change(app, "Remove Curve Point", &[clip.id], false, |c| c.grade.node_mut(0).curves[k].remove(i));
     }
     ui.label(RichText::new("Drag the line to bend it, right-click a point to remove it").color(DIM).small());
 }
@@ -293,7 +293,7 @@ pub fn clip_strip(app: &mut App, ui: &mut Ui) {
                         label_at(ui.painter(), pic.center(), Align2::CENTER_CENTER, &c.name, 11.0, DIM);
                     }
                 }
-                let graded = c.params.iter().any(|(p, _)| p.is_grade()) || c.curves.iter().any(|x| !x.is_identity());
+                let graded = c.is_graded();
                 let label = format!("{:02}  V{}", n + 1, track + 1);
                 label_at(ui.painter(), r.min + vec2(4.0, 8.0), Align2::LEFT_CENTER, &label, 10.5, if on { BRIGHT } else { DIM });
                 if graded {

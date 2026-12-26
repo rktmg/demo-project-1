@@ -16,6 +16,7 @@ pub mod model;
 pub mod nest;
 pub mod params;
 pub mod path;
+pub mod slots;
 pub mod subtitles;
 pub mod time;
 
@@ -26,7 +27,7 @@ pub const APP_NAME: &str = "YamAarCut";
 pub const PROJECT_EXT: &str = "yacut";
 
 pub use anim::{Anim, Interp, Key};
-pub use audiofx::{AudioFx, AudioFxKind, Auto, Automation, Bus, PluginRef, Send};
+pub use audiofx::{AudioFx, AudioFxKind, Auto, Automation, Bus, PluginRef, BusSend};
 pub use comp::{Comp, CompNode, NodeKind, Port};
 pub use curve::Curve;
 pub use document::Document;
@@ -36,4 +37,5 @@ pub use grade::{Combine, Grade, GradeNode, HueCurve, Join, Lut, Qualifier, Still
 pub use model::*;
 pub use params::{ParamGroup, ParamId, Params};
 pub use path::{AnimPath, Motion, PathPoint, Step};
+pub use slots::{Bounds, Slot};
 pub use time::Rational;

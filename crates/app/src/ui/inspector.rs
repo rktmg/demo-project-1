@@ -31,28 +31,26 @@ pub fn change(app: &mut App, name: &str, ids: &[Id], live: bool, f: impl Fn(&mut
     }
 }
 
-/// Draws the row of one parameter and applies what the user did with it.
-pub fn param(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, id: ParamId, label: &str) {
-    let i = id.info();
+/// Draws the row of one number of a clip and applies what the user did with it.
+pub fn slot_row(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, slot: Slot, label: &str) {
+    let (Some(b), Some(a)) = (slot.bounds(clip), slot.get(clip)) else { return };
     let playhead = app.playhead();
     let frame = clip.contains(playhead).then(|| playhead - clip.start);
-    let row = Row { label, range: (i.min, i.max), default: i.default, step: i.step, unit: i.unit, frame };
-    let a = clip.params.get(id);
-    let act = ui.push_id(id, |ui| param_row(ui, &row, &a)).inner;
+    let row = Row { label, range: (b.min, b.max), default: b.default, step: b.step, unit: b.unit, frame };
+    let act = ui.push_id(slot, |ui| param_row(ui, &row, &a)).inner;
     let local = |c: &Clip| playhead.clamp(c.start, c.end() - 1) - c.start;
-    let name = format!("Change {}", i.label);
     if let Some(v) = act.value {
         let live = ui.input(|i| i.pointer.any_down());
         // Zoom X and Y belong together until one of them is changed with Alt.
-        let twin = match id {
-            ParamId::ZoomX if !ui.input(|i| i.modifiers.alt) => Some(ParamId::ZoomY),
+        let twin = match slot {
+            Slot::Param(ParamId::ZoomX) if !ui.input(|i| i.modifiers.alt) => Some(Slot::Param(ParamId::ZoomY)),
             _ => None,
         };
-        change(app, &name, ids, live, |c| {
+        change(app, &format!("Change {label}"), ids, live, |c| {
             let f = local(c);
-            c.params.set(id, f, v);
+            slot.modify(c, |a| a.set_value(f, v.clamp(b.min, b.max)));
             if let Some(t) = twin {
-                c.params.set(t, f, v);
+                t.modify(c, |a| a.set_value(f, v));
             }
         });
     }
@@ -62,16 +60,16 @@ pub fn param(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, id: ParamId, l
     if act.toggle_key {
         change(app, "Keyframe", ids, false, |c| {
             let f = local(c);
-            c.params.modify(id, |a| a.toggle_key(f));
+            slot.modify(c, |a| a.toggle_key(f));
         });
     }
     if act.reset {
-        change(app, &format!("Reset {}", i.label), ids, false, |c| c.params.reset(id));
+        change(app, &format!("Reset {label}"), ids, false, |c| slot.modify(c, |a| *a = Anim::new(b.default)));
     }
     if let Some(k) = act.interp {
         change(app, "Keyframe Movement", ids, false, |c| {
             let f = local(c);
-            c.params.modify(id, |a| {
+            slot.modify(c, |a| {
                 if let Some(n) = a.key_at(f) {
                     a.keys[n].interp = k;
                 }
@@ -82,6 +80,10 @@ pub fn param(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, id: ParamId, l
         app.viewer = Viewer::Timeline;
         app.go(clip.start + f);
     }
+}
+
+fn param(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, id: ParamId, label: &str) {
+    slot_row(app, ui, ids, clip, Slot::Param(id), label);
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -301,11 +303,15 @@ fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
 
 fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     ui.menu_button("Add Effect", |ui| {
-        for k in EffectKind::ALL {
-            if ui.button(k.label()).clicked() {
-                app.add_effect(ids, k);
-                ui.close();
-            }
+        for g in EffectGroup::ALL {
+            ui.menu_button(g.label(), |ui| {
+                for k in EffectKind::ALL.iter().filter(|k| k.group() == g) {
+                    if ui.button(k.label()).clicked() {
+                        app.add_effect(ids, *k);
+                        ui.close();
+                    }
+                }
+            });
         }
     });
     if clip.effects.is_empty() {
@@ -314,9 +320,6 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     }
     // Effects are edited on the clip shown; other selected clips may have different ones.
     let one = [clip.id];
-    let playhead = app.playhead();
-    let frame = clip.contains(playhead).then(|| playhead - clip.start);
-    let local = playhead.clamp(clip.start, clip.end() - 1) - clip.start;
     for (n, e) in clip.effects.iter().enumerate() {
         ui.push_id(("fx", n), |ui| {
             ui.separator();
@@ -341,37 +344,8 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                     });
                 });
             });
-            for (k, (d, a)) in e.kind.params().iter().zip(&e.values).enumerate() {
-                let step = (d.max - d.min) / 400.0;
-                let row = Row { label: d.label, range: (d.min, d.max), default: d.default, step, unit: "", frame };
-                let act = ui.push_id(k, |ui| param_row(ui, &row, a)).inner;
-                if let Some(v) = act.value {
-                    let live = ui.input(|i| i.pointer.any_down());
-                    change(app, &format!("Change {}", d.label), &one, live, |c| {
-                        c.effects[n].values[k].set_value(local, v)
-                    });
-                }
-                if act.done {
-                    app.doc.commit();
-                }
-                if act.toggle_key {
-                    change(app, "Keyframe", &one, false, |c| c.effects[n].values[k].toggle_key(local));
-                }
-                if act.reset {
-                    change(app, "Reset", &one, false, |c| c.effects[n].values[k] = Anim::new(d.default));
-                }
-                if let Some(i) = act.interp {
-                    change(app, "Keyframe Movement", &one, false, |c| {
-                        let a = &mut c.effects[n].values[k];
-                        if let Some(x) = a.key_at(local) {
-                            a.keys[x].interp = i;
-                        }
-                    });
-                }
-                if let Some(f) = act.go {
-                    app.viewer = Viewer::Timeline;
-                    app.go(clip.start + f);
-                }
+            for (k, d) in e.kind.params().iter().enumerate() {
+                slot_row(app, ui, &one, clip, Slot::Effect(n, k), d.label);
             }
         });
     }
@@ -385,10 +359,10 @@ fn transition(app: &mut App, ui: &mut Ui, id: Id, edge: Edge) {
         ui.label(RichText::new("Transition").color(DIM).small());
         ui.add_space(6.0);
         let (mut kind, mut len) = (t.kind, t.duration);
-        if t.kind != TransitionKind::CrossFade {
+        if !t.kind.is_audio() {
             egui::ComboBox::from_label("Type").selected_text(kind.label()).width(150.0).show_ui(ui, |ui| {
                 for k in TransitionKind::VIDEO {
-                    ui.selectable_value(&mut kind, k, k.label());
+                    ui.selectable_value(&mut kind, *k, k.label());
                 }
             });
         }

@@ -136,10 +136,13 @@ fn export(args: &[String]) -> Result<(), String> {
     };
     let range = if opt.contains_key("range") { t.marked_range().ok_or("The timeline has no in and out marks")? } else { (0, t.duration()) };
     let width = (t.width as f64 * height as f64 / t.height as f64).round() as u32;
-    let s = ExportSettings { path: out.clone(), format, quality, width, height, range };
+    let mut s = ExportSettings::new(out.clone(), format, (width, height), range);
+    s.quality = quality;
+    let engine = std::sync::Arc::new(yc_render::Engine::best(true));
+    eprintln!("Pictures made by: {}", engine.name());
     let start = std::time::Instant::now();
     let mut last = -1;
-    yc_render::export(p, index, &s, &yc_media::PcmStore::new(), &AtomicBool::new(false), |x| {
+    yc_render::export(p, index, &s, &yc_media::PcmStore::new(), &engine, &AtomicBool::new(false), |x| {
         let k = x.done * 100 / x.total;
         if k != last {
             last = k;
@@ -222,7 +225,7 @@ impl Shot {
                 let out = self.out.clone();
                 ctx.request_screenshot(move |img| {
                     let data = img.pixels().iter().flat_map(|p| p.to_array()).collect();
-                    let img = yc_render::Image { w: img.resolution()[0], h: img.resolution()[1], data };
+                    let img = yc_render::Picture { w: img.resolution()[0], h: img.resolution()[1], data };
                     let r = yc_render::save_png(&img, &out);
                     std::process::exit(if let Err(e) = r { eprintln!("{e}"); 1 } else { 0 });
                 });

@@ -162,7 +162,7 @@ mod tests {
         for i in Interp::ALL {
             let mut last = 0.0;
             for s in 0..=100 {
-                let v = i.shape(s as f64 / 100.0);
+                let v = i.at(s as f64 / 100.0);
                 assert!((0.0..=1.0 + 1e-12).contains(&v) && v >= last - 1e-12, "{i:?} {s}");
                 last = v;
             }

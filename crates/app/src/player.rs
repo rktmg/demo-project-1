@@ -8,8 +8,74 @@ use parking_lot::{Condvar, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
+use yc_core::eval::{print, Print};
 use yc_core::Project;
-use yc_render::{Image, Levels, Mixer, Renderer};
+use yc_render::{Engine, Levels, Mixer, Picture, Renderer};
+
+/// The picture engine. It is made by the first thread that needs it, so the window does not
+/// wait for the graphics card, and made anew when the settings change.
+#[derive(Default)]
+pub struct EngineCell {
+    /// Whether to use the card, and with 32 bits per channel.
+    wish: Mutex<(bool, bool)>,
+    made: Mutex<Option<Arc<Engine>>>,
+    version: AtomicU64,
+}
+
+impl EngineCell {
+    pub fn new(gpu: bool, precise: bool) -> Arc<Self> {
+        Arc::new(Self { wish: Mutex::new((gpu, precise)), ..Self::default() })
+    }
+
+    pub fn choose(&self, gpu: bool, precise: bool) {
+        if std::mem::replace(&mut *self.wish.lock(), (gpu, precise)) != (gpu, precise) {
+            *self.made.lock() = None;
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn get(&self) -> Arc<Engine> {
+        let mut made = self.made.lock();
+        let (gpu, precise) = *self.wish.lock();
+        made.get_or_insert_with(|| Arc::new(if gpu { Engine::best(precise) } else { Engine::processor() })).clone()
+    }
+
+    /// Its name, once it is made.
+    pub fn name(&self) -> Option<String> {
+        self.made.try_lock()?.as_ref().map(|e| e.name().to_string())
+    }
+}
+
+/// Finished pictures by frame and size.
+#[derive(Default)]
+struct Cache {
+    pictures: HashMap<(i64, usize, usize), (Print, Arc<Picture>, u64)>,
+    bytes: usize,
+    clock: u64,
+}
+
+impl Cache {
+    fn get(&mut self, key: (i64, usize, usize), print: &Print) -> Option<Arc<Picture>> {
+        self.clock += 1;
+        let hit = self.pictures.get_mut(&key).filter(|p| p.0 == *print)?;
+        hit.2 = self.clock;
+        Some(hit.1.clone())
+    }
+
+    fn put(&mut self, key: (i64, usize, usize), print: Print, p: Arc<Picture>, room: usize) {
+        self.clock += 1;
+        self.bytes += p.data.len();
+        if let Some(old) = self.pictures.insert(key, (print, p, self.clock)) {
+            self.bytes -= old.1.data.len();
+        }
+        while self.bytes > room && self.pictures.len() > 1 {
+            let oldest = *self.pictures.iter().min_by_key(|p| p.1 .2).unwrap().0;
+            self.bytes -= self.pictures.remove(&oldest).unwrap().1.data.len();
+        }
+    }
+}
 
 struct Run {
     /// Timeline frame at the start of this run and its speed, negative backwards.
@@ -33,7 +99,7 @@ struct State {
 }
 
 pub struct Shown {
-    pub image: Arc<Image>,
+    pub image: Arc<Picture>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub frame: i64,
     pub serial: u64,
@@ -48,6 +114,11 @@ struct Shared {
     stats: Mutex<(u64, u64)>,
     audio: AudioOut,
     device_clock: AtomicBool,
+    engine: Arc<EngineCell>,
+    cache: Mutex<Cache>,
+    /// Bytes for finished pictures, and whether to fill them while idle.
+    room: AtomicU64,
+    ahead: AtomicBool,
 }
 
 pub struct Player {
@@ -70,7 +141,7 @@ impl Run {
 }
 
 impl Player {
-    pub fn new(project: Arc<Project>, audio: AudioOut, mixer: Mixer, notify: Notify) -> Self {
+    pub fn new(project: Arc<Project>, audio: AudioOut, mixer: Mixer, engine: Arc<EngineCell>, notify: Notify) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 project,
@@ -88,6 +159,10 @@ impl Player {
             stats: Default::default(),
             audio,
             device_clock: AtomicBool::new(false),
+            engine,
+            cache: Default::default(),
+            room: AtomicU64::new(256 << 20),
+            ahead: AtomicBool::new(false),
         });
         let s = shared.clone();
         std::thread::Builder::new().name("picture".into()).spawn(move || draw_loop(s, notify)).unwrap();
@@ -110,6 +185,38 @@ impl Player {
     /// Media on disk changed: decoded pictures are out of date.
     pub fn forget_media(&self) {
         self.change(|s| s.forget = true);
+    }
+
+    /// Memory for finished pictures, and whether to make them ahead while nothing happens.
+    pub fn set_cache(&self, bytes: usize, ahead: bool) {
+        self.shared.room.store(bytes as u64, Ordering::Relaxed);
+        self.shared.ahead.store(ahead, Ordering::Relaxed);
+    }
+
+    /// Frames between `a` and `b` whose picture is ready, as ranges.
+    pub fn ready(&self, a: i64, b: i64) -> Vec<(i64, i64)> {
+        let (project, size) = {
+            let s = self.shared.state.lock();
+            (s.project.clone(), s.size)
+        };
+        let t = project.timeline();
+        let cache = self.shared.cache.lock();
+        let mut frames: Vec<i64> = cache
+            .pictures
+            .iter()
+            .filter(|(k, _)| (k.1, k.2) == size && (a..b).contains(&k.0))
+            .filter(|(k, p)| p.0 == print(&project, t, k.0))
+            .map(|(k, _)| k.0)
+            .collect();
+        frames.sort_unstable();
+        let mut out: Vec<(i64, i64)> = Vec::new();
+        for f in frames {
+            match out.last_mut() {
+                Some(r) if r.1 == f => r.1 += 1,
+                _ => out.push((f, f + 1)),
+            }
+        }
+        out
     }
 
     pub fn set_size(&self, w: usize, h: usize) {
@@ -206,10 +313,14 @@ fn current(shared: &Shared, s: &State) -> i64 {
 }
 
 fn draw_loop(shared: Arc<Shared>, notify: Notify) {
-    let mut renderer = Renderer::new(384 << 20);
+    let mut version = shared.engine.version.load(Ordering::Acquire);
+    let mut renderer = Renderer::new(384 << 20, shared.engine.get());
     let (mut drawn, mut serial) = ((0u64, i64::MIN), 0);
+    // While idle: the next frame to make ahead.
+    let mut ahead = 0i64;
+    let mut idle_since = Instant::now();
     loop {
-        let (project, frame, size, playing, wanted) = {
+        let (project, frame, size, playing, wanted, show) = {
             let mut s = shared.state.lock();
             loop {
                 if s.quit {
@@ -217,6 +328,13 @@ fn draw_loop(shared: Arc<Shared>, notify: Notify) {
                 }
                 if std::mem::take(&mut s.forget) {
                     renderer.forget_media();
+                    *shared.cache.lock() = Cache::default();
+                }
+                let now = shared.engine.version.load(Ordering::Acquire);
+                if now != version {
+                    version = now;
+                    renderer = Renderer::new(384 << 20, shared.engine.get());
+                    s.wanted += 1;
                 }
                 let playing = s.run.is_some();
                 if playing && shared.device_clock.load(Ordering::Acquire) && !shared.audio.is_working() {
@@ -249,13 +367,40 @@ fn draw_loop(shared: Arc<Shared>, notify: Notify) {
                 let frame = current(&shared, &s);
                 // While playing an edit shows with the next frame.
                 if (playing && frame != drawn.1) || (!playing && drawn != (s.wanted, frame)) {
-                    break (s.project.clone(), frame, s.size, playing, s.wanted);
+                    ahead = frame + 1;
+                    idle_since = Instant::now();
+                    break (s.project.clone(), frame, s.size, playing, s.wanted, true);
                 }
-                let nap = Duration::from_millis(if playing { 2 } else { 500 });
+                let calm = !playing && idle_since.elapsed() > Duration::from_millis(1200);
+                if calm && shared.ahead.load(Ordering::Relaxed) && ahead < s.project.timeline().duration() {
+                    let count = shared.room.load(Ordering::Relaxed) as i64 / (s.size.0 * s.size.1 * 4).max(1) as i64;
+                    // Not further than the cache holds, or it would push out what it just made.
+                    if ahead < frame + (count * 9 / 10) {
+                        break (s.project.clone(), ahead, s.size, false, s.wanted, false);
+                    }
+                }
+                let nap = Duration::from_millis(if playing { 2 } else { 400 });
                 shared.wake.wait_for(&mut s, nap);
             }
         };
-        let image = renderer.render(&project, project.timeline(), frame, size.0, size.1);
+        let t = project.timeline();
+        let room = shared.room.load(Ordering::Relaxed) as usize;
+        let key = (frame, size.0, size.1);
+        let p = print(&project, t, frame);
+        let known = shared.cache.lock().get(key, &p);
+        let image = known.unwrap_or_else(|| {
+            let i = Arc::new(renderer.render(&project, t, frame, size.0, size.1));
+            shared.cache.lock().put(key, p, i.clone(), room);
+            i
+        });
+        if !show {
+            ahead += 1;
+            // The line above the timeline grows along.
+            if ahead % 12 == 0 || ahead >= t.duration() {
+                notify();
+            }
+            continue;
+        }
         if playing {
             let mut st = shared.stats.lock();
             st.0 += 1;
@@ -265,7 +410,7 @@ fn draw_loop(shared: Arc<Shared>, notify: Notify) {
         }
         drawn = (wanted, frame);
         serial += 1;
-        *shared.shown.lock() = Some(Shown { image: Arc::new(image), frame, serial });
+        *shared.shown.lock() = Some(Shown { image, frame, serial });
         notify();
     }
 }

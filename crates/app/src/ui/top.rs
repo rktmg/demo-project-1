@@ -283,7 +283,7 @@ pub fn open_speed(app: &mut App) {
 
 pub fn page_bar(app: &mut App, ui: &mut Ui) {
     let full = ui.max_rect();
-    let pages = [(Page::Edit, "Edit"), (Page::Color, "Color"), (Page::Audio, "Audio"), (Page::Deliver, "Deliver")];
+    let pages = Page::ALL;
     let w = 96.0;
     let left = full.center().x - w * pages.len() as f32 / 2.0;
     for (i, (page, name)) in pages.into_iter().enumerate() {
@@ -318,7 +318,7 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
     let busy = app.busy_jobs();
     let (drawn, skipped) = app.player.stats();
     let text = if busy > 0 {
-        let last = app.jobs.iter().find(|j| j.state.lock().result.is_none()).unwrap();
+        let last = app.jobs.iter().find(|j| j.lane == Lane::Export && j.is_running()).unwrap();
         let s = last.state.lock();
         format!("Exporting {} %", s.done * 100 / s.total.max(1))
     } else if app.player.is_playing() && drawn > 0 {

@@ -33,7 +33,7 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
                 for f in Format::ALL {
                     let ok = f.is_available();
                     let text = if ok { f.label().to_string() } else { format!("{} (not in this FFmpeg)", f.label()) };
-                    ui.add_enabled_ui(ok, |ui| ui.selectable_value(&mut app.deliver.format, f, text));
+                    ui.add_enabled_ui(ok, |ui| ui.selectable_value(&mut app.deliver.format, *f, text));
                 }
             }).response.named("Format");
         });
@@ -44,7 +44,7 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
                 }
             });
         }
-        if app.deliver.format != Format::Wav {
+        if app.deliver.format.has_picture() {
             row(ui, "Resolution", &mut |ui| {
                 let t = app.t();
                 let own = format!("Timeline ({}×{})", t.width, t.height);
@@ -91,9 +91,9 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
 
 pub fn queue(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Exports", |ui| {
-        let done = app.jobs.len() > app.busy_jobs();
+        let done = app.jobs.iter().any(|j| !j.is_running());
         if done && ui.button("Clear finished").clicked() {
-            app.jobs.retain(|j| j.state.lock().result.is_none());
+            app.jobs.retain(Job::is_running);
         }
     });
     if app.jobs.is_empty() {

@@ -151,7 +151,7 @@ pub fn presets(kind: AudioFxKind) -> &'static [(&'static str, &'static [(usize, 
 
 /// A copy of a track's sound into a bus.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Send {
+pub struct BusSend {
     pub bus: Id,
     pub db: f64,
     /// Before the track's fader.

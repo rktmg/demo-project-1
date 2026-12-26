@@ -221,7 +221,10 @@ fn library(app: &mut App, ui: &mut Ui) {
                 }
                 let mark = Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 10.0));
                 let c = match i {
-                    LibraryItem::Title | LibraryItem::LowerThird => CLIP_TITLE,
+                    LibraryItem::Title(_) => CLIP_TITLE,
+                    LibraryItem::Generator(_) => CLIP_SOLID,
+                    LibraryItem::Composition => CLIP_NESTED,
+                    LibraryItem::AudioEffect(_) => CLIP_AUDIO,
                     LibraryItem::Solid => CLIP_SOLID,
                     LibraryItem::Adjustment => CLIP_ADJUST,
                     LibraryItem::Effect(_) => ACCENT,
@@ -238,8 +241,11 @@ fn library(app: &mut App, ui: &mut Ui) {
         });
     };
     use LibraryItem::*;
-    group(ui, "Titles", vec![Title, LowerThird]);
-    group(ui, "Generators", vec![Solid, Adjustment]);
-    group(ui, "Transitions", TransitionKind::VIDEO.into_iter().map(Transition).collect());
-    group(ui, "Effects", EffectKind::ALL.into_iter().map(Effect).collect());
+    group(ui, "Titles", (0..yc_core::Title::presets().len()).map(Title).collect());
+    group(ui, "Generators", [Solid, Adjustment, Composition].into_iter().chain(GeneratorKind::ALL.iter().map(|g| Generator(*g))).collect());
+    group(ui, "Transitions", TransitionKind::VIDEO.iter().chain(TransitionKind::AUDIO).map(|t| Transition(*t)).collect());
+    for g in EffectGroup::ALL {
+        group(ui, g.label(), EffectKind::ALL.iter().filter(|e| e.group() == g).map(|e| Effect(*e)).collect());
+    }
+    group(ui, "Audio Effects", AudioFxKind::ALL.iter().filter(|e| **e != AudioFxKind::Plugin).map(|e| AudioEffect(*e)).collect());
 }

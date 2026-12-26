@@ -2,7 +2,7 @@
 //! Project, media pool, timelines, tracks and clips. Clips and media items sit behind `Arc`, so
 //! a copy of a whole project (one undo step, one render snapshot) costs a few pointers.
 
-use crate::audiofx::{AudioFx, Automation, Bus, Send};
+use crate::audiofx::{AudioFx, Automation, Bus, BusSend};
 use crate::comp::Comp;
 use crate::curve::Curve;
 use crate::effects::{Effect, Generator};
@@ -929,7 +929,7 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<AudioFx>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sends: Vec<Send>,
+    pub sends: Vec<BusSend>,
     /// The bus the track goes into; `None` = the main mix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Id>,

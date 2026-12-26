@@ -4540,6 +4540,7 @@ dependencies = [
  "fontdb",
  "parking_lot",
  "rfd",
+ "serde",
  "serde_json",
  "yc-core",
  "yc-media",

@@ -56,8 +56,102 @@ pub fn video_layers(t: &Timeline, frame: i64) -> Vec<Layer> {
     t.video.iter().filter(|t| t.enabled).filter_map(|t| track_layer(t, frame)).collect()
 }
 
+/// Everything that decides what a frame looks like. The parts are kept, so equal addresses mean
+/// equal content.
+#[derive(Clone, Debug, Default)]
+pub struct Print {
+    clips: Vec<Arc<Clip>>,
+    media: Vec<Arc<MediaItem>>,
+    rest: Vec<u8>,
+}
+
+impl PartialEq for Print {
+    fn eq(&self, o: &Self) -> bool {
+        fn same<T>(a: &[Arc<T>], b: &[Arc<T>]) -> bool {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b))
+        }
+        same(&self.clips, &o.clips) && same(&self.media, &o.media) && self.rest == o.rest
+    }
+}
+
+/// The print of a timeline's frame. Prints of the same frame are equal only when its picture is.
+pub fn print(p: &Project, t: &Timeline, frame: i64) -> Print {
+    let mut out = Print::default();
+    add_print(&mut out, p, t, frame, None, 0);
+    out
+}
+
+fn add_print(out: &mut Print, p: &Project, t: &Timeline, frame: i64, only: Option<usize>, depth: usize) {
+    out.rest.extend(frame.to_le_bytes());
+    out.rest.extend([t.width as i64, t.height as i64, t.fps.num, t.fps.den, t.blanking.to_bits() as i64].iter().flat_map(|v| v.to_le_bytes()));
+    if !t.grade.is_neutral() {
+        out.rest.extend(serde_json::to_vec(&t.grade).unwrap_or_default());
+    }
+    let tracks = t.video.iter().enumerate().filter(|(i, t)| only.map_or(t.enabled, |o| o == *i)).map(|t| t.1);
+    let titles = t.subtitle.iter().filter(|t| t.enabled && depth == 0);
+    for track in tracks.chain(titles) {
+        if let Some(style) = &track.style {
+            out.rest.extend(format!("{style:?}").into_bytes());
+        }
+        let shots = match track_layer(track, frame) {
+            Some(Layer::Clip(s)) => [Some(s), None],
+            Some(Layer::Transition { from, to, .. }) => [from, to],
+            None => [None, None],
+        };
+        for s in shots {
+            // An empty side counts too: it tells a transition's halves apart.
+            let Some(s) = s else {
+                out.rest.push(0);
+                continue;
+            };
+            let named = s.clip.comp.iter().flat_map(|c| c.media()).chain(s.clip.media_id());
+            out.media.extend(named.filter_map(|m| p.media_item(m)).cloned());
+            if let Some(n) = s.clip.nested_id().and_then(|n| p.timeline_by_id(n)).filter(|_| depth < 8) {
+                let inner = n.fps.us_to_frames(s.clip.source_us(s.local, t.fps) + 50);
+                let only = s.clip.angle.filter(|_| n.kind == TimelineKind::Multicam);
+                add_print(out, p, n, inner, only, depth + 1);
+            }
+            out.clips.push(s.clip);
+        }
+    }
+}
+
 /// Tracks that sound: solo wins over everything that is not soloed, mute always wins.
 pub fn audible(t: &Timeline) -> Vec<bool> {
     let solo = t.audio.iter().any(|t| t.solo);
     t.audio.iter().map(|t| !t.muted && (!solo || t.solo)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prints_change_with_what_is_seen_and_only_then() {
+        let mut p = Project::new("t");
+        let t = p.timeline_mut();
+        let v = |i| TrackRef::video(i);
+        let ids = t
+            .overwrite(vec![
+                (v(0), Clip::new(ClipKind::Solid([1, 2, 3]), "a", 0, 50)),
+                (v(0), Clip::new(ClipKind::Solid([1, 2, 3]), "b", 50, 50)),
+            ])
+            .unwrap();
+        let (a, b) = (print(&p, p.timeline(), 10), print(&p, p.timeline(), 70));
+        assert_ne!(a, print(&p, p.timeline(), 11));
+        let mut q = p.clone();
+        q.timeline_mut().clip_mut(ids[1]).unwrap().effects.push(crate::Effect::new(crate::EffectKind::Invert));
+        assert_eq!(a, print(&q, q.timeline(), 10));
+        assert_ne!(b, print(&q, q.timeline(), 70));
+        q.timeline_mut().grade.node_mut(0).params.set(crate::ParamId::GainY, 0, 2.0);
+        assert_ne!(a, print(&q, q.timeline(), 10));
+        // Inside a compound clip as well.
+        p.make_compound(&ids).unwrap();
+        let a = print(&p, p.timeline(), 10);
+        let inner = p.timelines.iter().position(|t| t.kind == TimelineKind::Compound).unwrap();
+        let mut q = p.clone();
+        let first = q.timelines[inner].clips().next().unwrap().id;
+        q.timelines[inner].clip_mut(first).unwrap().blend = BlendMode::Add;
+        assert_ne!(a, print(&q, q.timeline(), 10));
+    }
 }

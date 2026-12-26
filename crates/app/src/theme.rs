@@ -25,6 +25,7 @@ pub const CLIP_AUDIO: Color32 = Color32::from_rgb(47, 120, 88);
 pub const CLIP_TITLE: Color32 = Color32::from_rgb(132, 92, 152);
 pub const CLIP_SOLID: Color32 = Color32::from_rgb(98, 104, 120);
 pub const CLIP_ADJUST: Color32 = Color32::from_rgb(148, 112, 58);
+pub const CLIP_NESTED: Color32 = Color32::from_rgb(70, 118, 132);
 pub const CLIP_OFFLINE: Color32 = Color32::from_rgb(142, 42, 46);
 
 pub const MARKER_COLORS: [[u8; 3]; 6] =

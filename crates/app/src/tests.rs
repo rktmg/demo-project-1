@@ -119,6 +119,7 @@ impl Ui {
         let videos = a.t().video.len();
         y += match r.kind {
             TrackKind::Video => (videos - 1 - r.index) as f32 * heights[0] + down * heights[0],
+            TrackKind::Subtitle => down * 30.0,
             TrackKind::Audio => videos as f32 * heights[0] + 8.0 + r.index as f32 * heights[1] + down * heights[1],
         };
         pos2(area.left() + ((frame - a.view.scroll) * a.view.zoom) as f32, y)
@@ -379,7 +380,7 @@ fn pages_menus_and_inspector_open() {
 fn library_items_land_on_the_timeline() {
     let mut u = Ui::edited();
     u.app().go(10);
-    u.app().add_library(LibraryItem::Title);
+    u.app().add_library(LibraryItem::Title(0));
     u.steps(2);
     assert_eq!(u.layout(V2), [(10, 135)]);
     // The Text tab shows and typing changes the title in one step.
@@ -478,7 +479,7 @@ fn the_sound_device_is_the_clock() {
     }
     let store = yc_media::PcmStore::new();
     let p = u.app().doc.project().clone();
-    let player = crate::player::Player::new(p, audio, yc_render::Mixer::new(store), std::sync::Arc::new(|| ()));
+    let player = crate::player::Player::new(p, audio, yc_render::Mixer::new(store), crate::player::EngineCell::new(false, false), std::sync::Arc::new(|| ()));
     player.play(1.0, None);
     std::thread::sleep(Duration::from_millis(2500));
     let (t0, f0) = (Instant::now(), player.frame());

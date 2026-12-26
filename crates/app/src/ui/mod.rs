@@ -37,7 +37,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let panel = Frame::new().fill(theme::PANEL);
     let height = ui.available_height();
     match app.page {
-        Page::Edit => {
+        Page::Edit | Page::Media | Page::Cut | Page::Composite => {
             Panel::bottom("timeline")
                 .resizable(true)
                 .default_size(height * 0.47)

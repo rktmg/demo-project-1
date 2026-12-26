@@ -3,29 +3,42 @@
 //! this state and call these commands; menus, buttons and keys all end up here.
 
 use crate::audio_out::AudioOut;
-use crate::player::Player;
+pub use crate::jobs::{Job, Lane};
+use crate::player::{EngineCell, Player};
+use crate::prefs::Prefs;
 use crate::theme;
 use eframe::egui;
-use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use yc_core::edit::{Clipboard, SourceEdit};
 use yc_core::*;
 use yc_media::{PcmStore, Thumbs};
-use yc_render::{ExportError, ExportSettings, Format, Mixer, Progress, Quality, ScopeKind};
-
-pub const STILL_SECONDS: f64 = 5.0;
+use yc_render::{ExportError, ExportSettings, Format, Mixer, Progress, Quality, ScopeKind, Subtitles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    Media,
+    Cut,
     Edit,
+    Composite,
     Color,
     Audio,
     Deliver,
+}
+
+impl Page {
+    pub const ALL: [(Page, &'static str); 7] = [
+        (Page::Media, "Media"),
+        (Page::Cut, "Cut"),
+        (Page::Edit, "Edit"),
+        (Page::Composite, "Composite"),
+        (Page::Color, "Color"),
+        (Page::Audio, "Audio"),
+        (Page::Deliver, "Deliver"),
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,20 +87,6 @@ pub enum Viewer {
     Timeline,
 }
 
-pub struct Job {
-    pub name: String,
-    pub path: PathBuf,
-    pub state: Arc<Mutex<JobState>>,
-    pub cancel: Arc<AtomicBool>,
-}
-
-pub struct JobState {
-    pub done: i64,
-    pub total: i64,
-    pub started: Instant,
-    pub result: Option<(Result<(), String>, Duration)>,
-}
-
 pub struct Deliver {
     pub name: String,
     pub folder: PathBuf,
@@ -96,6 +95,14 @@ pub struct Deliver {
     /// Height, or 0 for the timeline's own size.
     pub height: u32,
     pub range_only: bool,
+    /// Kilobits per second, 0 = by quality.
+    pub bitrate: u32,
+    pub hardware: bool,
+    pub subtitles: Subtitles,
+    /// LUFS, 0 = leave the sound as it is.
+    pub loudness: f64,
+    /// A file for every clip of the first picture track.
+    pub each_clip: bool,
 }
 
 /// A question that waits for an answer; what follows a yes.
@@ -133,21 +140,26 @@ pub enum Payload {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryItem {
-    Title,
-    LowerThird,
+    /// Index into `Title::presets`.
+    Title(usize),
     Solid,
+    Generator(GeneratorKind),
     Adjustment,
+    Composition,
     Effect(EffectKind),
     Transition(TransitionKind),
+    AudioEffect(AudioFxKind),
 }
 
 impl LibraryItem {
     pub fn label(self) -> &'static str {
         match self {
-            LibraryItem::Title => "Text",
-            LibraryItem::LowerThird => "Lower Third",
+            LibraryItem::Title(i) => Title::presets().get(i).map_or("Text", |p| p.0),
             LibraryItem::Solid => "Solid Color",
+            LibraryItem::Generator(g) => g.label(),
             LibraryItem::Adjustment => "Adjustment Clip",
+            LibraryItem::Composition => "Composition",
+            LibraryItem::AudioEffect(e) => e.label(),
             LibraryItem::Effect(e) => e.label(),
             LibraryItem::Transition(t) => t.label(),
         }
@@ -157,6 +169,9 @@ impl LibraryItem {
 pub struct App {
     pub ctx: egui::Context,
     pub doc: Document,
+    pub prefs: Prefs,
+    saved_prefs: Prefs,
+    pub engines: Arc<EngineCell>,
     pub page: Page,
     pub tool: Tool,
     pub pick: Pick,
@@ -234,7 +249,14 @@ fn home_videos() -> PathBuf {
 
 impl App {
     pub fn new(ctx: &egui::Context, audio: AudioOut, keep_data: bool) -> Self {
+        let data_dir = keep_data.then(data_dir).flatten();
+        let prefs = match &data_dir {
+            Some(d) => Prefs::load(&d.join("settings.json")),
+            // Tests work the same way on every machine.
+            None => Prefs { gpu: false, cache_idle: false, cache: 128, ..Prefs::default() },
+        };
         theme::apply(ctx);
+        let engines = EngineCell::new(prefs.gpu, prefs.precise);
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
         theme::load_fonts(ctx, &db);
@@ -247,10 +269,13 @@ impl App {
         let repaint = ctx.clone();
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || repaint.request_repaint());
         let player =
-            Player::new(doc.project().clone(), audio.clone(), Mixer::new(store.clone()), notify);
+            Player::new(doc.project().clone(), audio.clone(), Mixer::new(store.clone()), engines.clone(), notify);
         let repaint = ctx.clone();
         let mut app = Self {
             ctx: ctx.clone(),
+            saved_prefs: prefs.clone(),
+            prefs,
+            engines,
             page: Page::Edit,
             tool: Tool::Select,
             pick: Pick::None,
@@ -278,6 +303,11 @@ impl App {
                 quality: Quality::High,
                 height: 0,
                 range_only: false,
+                bitrate: 0,
+                hardware: false,
+                subtitles: Subtitles::Burn,
+                loudness: 0.0,
+                each_clip: false,
             },
             scopes: ScopeKind::Parade,
             proxy: 1,
@@ -298,9 +328,10 @@ impl App {
             autosaved: (doc.revision(), Instant::now()),
             quit_now: false,
             offline: HashMap::new(),
-            data_dir: keep_data.then(data_dir).flatten(),
+            data_dir,
             doc,
         };
+        app.apply_prefs();
         if let Some(f) = app.recovery_file().filter(|f| f.exists()) {
             app.dialog = Some(Dialog::Recover(f));
         }
@@ -314,6 +345,27 @@ impl App {
             ));
         }
         app
+    }
+
+    /// Puts the settings to work; called when they change.
+    pub fn apply_prefs(&mut self) {
+        let p = &self.prefs;
+        self.engines.choose(p.gpu, p.precise);
+        yc_media::set_decoding(yc_media::Decoding { hardware: p.hardware_decoding, proxies: p.use_proxies });
+        self.player.set_cache(p.cache << 20, p.cache_idle);
+        if let Some(s) = &self.source {
+            s.player.set_cache(64 << 20, false);
+        }
+        let old = &self.saved_prefs;
+        if (old.hardware_decoding, old.use_proxies) != (p.hardware_decoding, p.use_proxies) {
+            self.player.forget_media();
+        }
+        if *p != self.saved_prefs {
+            if let Some(d) = &self.data_dir {
+                p.save(&d.join("settings.json"));
+            }
+            self.saved_prefs = p.clone();
+        }
     }
 
     pub fn t(&self) -> &Timeline {
@@ -369,6 +421,10 @@ impl App {
     /// Brings everything outside the project in line with it, once per window frame.
     pub fn sync(&mut self) {
         self.receive();
+        self.finish_jobs();
+        if self.prefs != self.saved_prefs {
+            self.apply_prefs();
+        }
         if self.doc.revision() != self.synced {
             self.synced = self.doc.revision();
             self.player.set_project(self.doc.project().clone());
@@ -424,7 +480,7 @@ impl App {
             return;
         }
         let (revision, at) = self.autosaved;
-        if revision == self.doc.revision() || at.elapsed() < Duration::from_secs(20) || self.doc.in_gesture() {
+        if revision == self.doc.revision() || at.elapsed() < Duration::from_secs(self.prefs.autosave_seconds.max(5)) || self.doc.in_gesture() {
             return;
         }
         self.autosaved = (self.doc.revision(), Instant::now());
@@ -493,6 +549,7 @@ impl App {
             Ok(d) => {
                 self.set_document(d);
                 self.drop_recovery();
+                self.prefs.opened(path);
                 let gone = self.doc.project().media.iter().filter(|m| !m.path.exists()).count();
                 if gone > 0 {
                     self.complain(format!("{gone} media files are missing. Right-click one in the Media Pool to relink it."));
@@ -536,6 +593,7 @@ impl App {
         match self.doc.save(path) {
             Ok(()) => {
                 self.drop_recovery();
+                self.prefs.opened(path);
                 self.say(format!("Saved {}", path.display()));
                 if let Some(a) = after {
                     self.proceed(a);
@@ -681,13 +739,13 @@ impl App {
     }
 
     fn save_still(&mut self, path: &Path) {
-        let (p, frame) = (self.doc.project().clone(), self.playhead());
-        let t = p.timeline();
-        let img = yc_render::Renderer::new(1 << 28).render(&p, t, frame, t.width as usize, t.height as usize);
-        match yc_render::save_png(&img, path) {
-            Ok(()) => self.say(format!("Saved {}", path.display())),
-            Err(e) => self.complain(e),
-        }
+        let (p, frame, engine, path) = (self.doc.project().clone(), self.playhead(), self.engines.clone(), path.to_path_buf());
+        self.run_job("Save Frame", path.clone(), Lane::Analysis, move |_| {
+            let t = p.timeline();
+            let mut r = yc_render::Renderer::new(1 << 28, engine.get()).originals_only();
+            yc_render::save_png(&r.render(&p, t, frame, t.width as usize, t.height as usize), &path)?;
+            Ok(Box::new(move |app| app.say(format!("Saved {}", path.display()))))
+        });
     }
 
     // ---- transport ----
@@ -792,7 +850,7 @@ impl App {
         let (w, h) = if item.has_video() { (item.width, item.height) } else { (1920, 1080) };
         p.timelines[0] = Timeline::new(1, item.name.clone(), fps, w.max(16), h.max(16));
         let id = p.add_media((*item).clone());
-        let still = (STILL_SECONDS * fps.as_f64()) as i64;
+        let still = (self.prefs.still_seconds * fps.as_f64()) as i64;
         let clips = p.make_clips(id, None, still);
         let t = p.timeline_mut();
         let placed = t.source_edit(clips, SourceEdit::Overwrite, Some(0), Some(0), 0);
@@ -803,8 +861,10 @@ impl App {
             Arc::new(p),
             self.audio.clone(),
             Mixer::new(self.store.clone()),
+            self.engines.clone(),
             Arc::new(move || repaint.request_repaint()),
         );
+        player.set_cache(64 << 20, false);
         self.textures.remove("source");
         self.source = Some(Source { media, player, fps, frames, mark_in: None, mark_out: None });
         self.viewer = Viewer::Source;
@@ -832,8 +892,8 @@ impl App {
         }
     }
 
-    pub fn still_frames(p: &Project) -> i64 {
-        (STILL_SECONDS * p.timeline().fps.as_f64()).round() as i64
+    pub fn still_frames(&self, p: &Project) -> i64 {
+        (self.prefs.still_seconds * p.timeline().fps.as_f64()).round().max(1.0) as i64
     }
 
     pub fn source_edit(&mut self, mode: SourceEdit) {
@@ -858,7 +918,10 @@ impl App {
             SourceEdit::Replace => "Replace",
             SourceEdit::PlaceOnTop => "Place on Top",
             SourceEdit::Append => "Append at End",
+            SourceEdit::FitToFill => "Fit to Fill",
+            SourceEdit::RippleOverwrite => "Ripple Overwrite",
         };
+        let seconds = self.prefs.still_seconds;
         let empty = self.t().duration() == 0;
         let done = self.edit_project(name, |p| {
             let (mut ids, mut at) = (Vec::new(), at);
@@ -868,7 +931,7 @@ impl App {
             }
             for (m, range) in media {
                 Self::adopt_format(p, m);
-                let still = Self::still_frames(p);
+                let still = (seconds * p.timeline().fps.as_f64()).round().max(1.0) as i64;
                 let clips = p.make_clips(m, range, still);
                 let (new, end) = p.timeline_mut().source_edit(clips, mode, v, a, at)?;
                 ids.extend(new);
@@ -903,6 +966,10 @@ impl App {
                 self.add_effect(&ids, kind);
             }
             LibraryItem::Transition(kind) => self.add_transition(kind),
+            LibraryItem::AudioEffect(kind) => {
+                let ids = self.selected();
+                self.add_audio_effect(&ids, kind);
+            }
             _ => {
                 let at = self.playhead();
                 self.place_generator(item, None, at);
@@ -929,20 +996,41 @@ impl App {
         self.inspector_tab = 2;
     }
 
+    pub fn add_audio_effect(&mut self, ids: &[Id], kind: AudioFxKind) {
+        let ids = self.with_links(ids);
+        let ids: Vec<Id> =
+            ids.into_iter().filter(|i| self.t().find(*i).is_some_and(|f| f.0.kind == TrackKind::Audio)).collect();
+        if ids.is_empty() {
+            return self.complain("This effect needs a clip with sound");
+        }
+        self.edit(&format!("Add {}", kind.label()), |t| {
+            for id in &ids {
+                t.clip_mut(*id).ok_or(EditError::NoSuchClip)?.audio_fx.push(AudioFx::new(kind));
+            }
+            Ok(())
+        });
+        self.pick = Pick::Clips(ids);
+        self.inspector_tab = 1;
+    }
+
     pub fn place_generator(&mut self, item: LibraryItem, track: Option<TrackRef>, at: i64) {
-        let len = Self::still_frames(self.doc.project());
+        let len = self.still_frames(self.doc.project());
         let scale = self.t().height as f32 / 1080.0;
         let title = |mut t: Title| {
             t.size *= scale;
             ClipKind::Title(t)
         };
         let kind = match item {
-            LibraryItem::Title => title(Title::default()),
-            LibraryItem::LowerThird => title(Title::lower_third()),
+            LibraryItem::Title(i) => title(Title::presets().into_iter().nth(i).map(|p| p.1).unwrap_or_default()),
             LibraryItem::Solid => ClipKind::Solid([40, 60, 110]),
+            LibraryItem::Generator(g) => ClipKind::Generator(Generator::new(g)),
+            LibraryItem::Composition => ClipKind::Composition,
             _ => ClipKind::Adjustment,
         };
-        let clip = Clip::new(kind, item.label(), at, len);
+        let mut clip = Clip::new(kind, item.label(), at, len);
+        if item == LibraryItem::Composition {
+            clip.comp = Some(Arc::new(Comp::for_clip(false)));
+        }
         let v = self.video_target;
         let ids = self.edit(&format!("Add {}", item.label()), |t| match track {
             Some(r) => {
@@ -1040,12 +1128,16 @@ impl App {
                 let kind = t.find(*id).ok_or(EditError::NoSuchClip)?.0.kind;
                 let Some(src) = (if kind == TrackKind::Video { &v } else { &a }) else { continue };
                 let c = t.clip_mut(*id).unwrap();
-                c.params = src.params.clone();
+                // The speed belongs to the clip's length, not to its look.
+                c.params.copy_from(&src.params, |p| p.info().group != ParamGroup::Time);
                 if kind == TrackKind::Video {
-                    c.curves = src.curves.clone();
+                    c.grade = src.grade.clone();
                     c.effects = src.effects.clone();
                     c.blend = src.blend;
                     (c.flip_h, c.flip_v) = (src.flip_h, src.flip_v);
+                    c.zoom_move = src.zoom_move;
+                } else {
+                    c.audio_fx = src.audio_fx.clone();
                 }
             }
             Ok(())
@@ -1083,9 +1175,9 @@ impl App {
         if edits.is_empty() {
             return self.complain("There is no cut to put a transition on");
         }
-        let linked = self.linked;
+        let (linked, frames) = (self.linked, self.prefs.transition_frames);
         let done = self.edit(&format!("Add {}", kind.label()), |t| {
-            let len = t.fps.timecode_base();
+            let len = if frames > 0 { frames } else { t.fps.timecode_base() };
             let (mut made, mut last) = (None, Err(EditError::NoHandles));
             for (id, edge) in &edits {
                 // The sound of a pair fades along with its picture.
@@ -1452,60 +1544,56 @@ impl App {
     pub fn start_export(&mut self) {
         let p = self.doc.project().clone();
         let t = p.timeline();
-        let range = match t.marked_range() {
+        let whole = match t.marked_range() {
             Some(r) if self.deliver.range_only => r,
             _ => (0, t.duration()),
         };
-        if range.0 >= range.1 {
+        if whole.0 >= whole.1 {
             return self.complain("The timeline is empty");
         }
-        let d = &self.deliver;
-        let clean: String = d.name.trim().chars().map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
-        if clean.is_empty() {
+        let clean = |s: &str| -> String {
+            s.trim().chars().map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect()
+        };
+        let name = clean(&self.deliver.name);
+        if name.is_empty() {
             return self.complain("Give the file a name first");
         }
-        let running = |p: &Path| self.jobs.iter().any(|j| j.path == p && j.state.lock().result.is_none());
-        // A file that is there already is never replaced silently.
-        let path = (1..)
-            .map(|n| if n == 1 { clean.clone() } else { format!("{clean} {n}") })
-            .map(|n| d.folder.join(format!("{n}.{}", d.format.extension())))
-            .find(|p| !p.exists() && !running(p))
-            .unwrap();
-        let (width, height) = self.export_size();
-        let s = ExportSettings { path: path.clone(), format: d.format, quality: d.quality, width, height, range };
-        let state = Arc::new(Mutex::new(JobState {
-            done: 0,
-            total: range.1 - range.0,
-            started: Instant::now(),
-            result: None,
-        }));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        // One export at a time: each waits for the one before it.
-        let before = self.jobs.last().map(|j| j.state.clone());
-        self.jobs.push(Job { name, path, state: state.clone(), cancel: cancel.clone() });
+        let mut parts = vec![(name.clone(), whole)];
+        if self.deliver.each_clip {
+            let clips = t.video.first().into_iter().flat_map(|t| &t.clips).filter(|c| c.end() > whole.0 && c.start < whole.1);
+            parts = clips
+                .enumerate()
+                .map(|(i, c)| (format!("{name} {:03} {}", i + 1, clean(&c.name)), (c.start.max(whole.0), c.end().min(whole.1))))
+                .collect();
+        }
         self.pause_all();
-        let (store, ctx, active) = (self.store.clone(), self.ctx.clone(), p.active);
-        std::thread::spawn(move || {
-            while before.as_ref().is_some_and(|b| b.lock().result.is_none()) && !cancel.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            state.lock().started = Instant::now();
-            let r = yc_render::export(&p, active, &s, &store, &cancel, |Progress { done, total }| {
-                let mut st = state.lock();
-                (st.done, st.total) = (done, total);
-                drop(st);
-                ctx.request_repaint_after(Duration::from_millis(100));
-            });
-            let mut st = state.lock();
-            let time = st.started.elapsed();
-            st.result = Some((r.map_err(|e: ExportError| e.to_string()), time));
-            ctx.request_repaint();
-        });
+        for (name, range) in parts {
+            self.export_one(&p, &name, range);
+        }
     }
 
-    /// Exports that are not finished.
-    pub fn busy_jobs(&self) -> usize {
-        self.jobs.iter().filter(|j| j.state.lock().result.is_none()).count()
+    fn export_one(&mut self, p: &Arc<Project>, name: &str, range: (i64, i64)) {
+        let d = &self.deliver;
+        let running = |p: &Path| self.jobs.iter().any(|j| j.path == p && j.is_running());
+        // A file that is there already is never replaced silently.
+        let end = if d.format.is_sequence() { String::new() } else { format!(".{}", d.format.extension()) };
+        let path = (1..)
+            .map(|n| if n == 1 { name.to_string() } else { format!("{name} {n}") })
+            .map(|n| d.folder.join(format!("{n}{end}")))
+            .find(|p| !p.exists() && !running(p))
+            .unwrap();
+        let mut s = ExportSettings::new(path.clone(), d.format, self.export_size(), range);
+        s.quality = d.quality;
+        s.bitrate = Some(d.bitrate).filter(|b| *b > 0);
+        s.hardware = d.hardware;
+        s.subtitles = d.subtitles;
+        s.loudness = Some(d.loudness).filter(|l| *l < 0.0);
+        let shown = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let (store, engines, p, active) = (self.store.clone(), self.engines.clone(), p.clone(), p.active);
+        self.run_job(shown, path, Lane::Export, move |c| {
+            yc_render::export(&p, active, &s, &store, &engines.get(), &c.cancel, |Progress { done, total }| c.progress(done, total))
+                .map_err(|e: ExportError| e.to_string())?;
+            Ok(Box::new(|_| ()))
+        });
     }
 }

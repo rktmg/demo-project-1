@@ -4,7 +4,9 @@
 mod app;
 mod audio_out;
 mod cli;
+mod jobs;
 mod player;
+mod prefs;
 mod theme;
 mod ui;
 

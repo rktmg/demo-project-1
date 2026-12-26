@@ -990,7 +990,7 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     }
     let mut badge = rect.right() - 6.0;
     if rect.width() > 90.0 {
-        for (yes, label) in [(!c.effects.is_empty(), "fx"), (c.is_animated(), "◆"), (is_graded(c), "●")] {
+        for (yes, label) in [(!c.effects.is_empty(), "fx"), (c.is_animated(), "◆"), (c.is_graded(), "●")] {
             if yes {
                 let g = cp.layout_no_wrap(label.into(), FontId::proportional(10.0), BRIGHT);
                 badge -= g.size().x;
@@ -1027,10 +1027,6 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     }
     let edge = if on { Stroke::new(2.0, SELECTED) } else { Stroke::new(1.0, Color32::from_black_alpha(150)) };
     cp.rect_stroke(rect, 3.0, edge, StrokeKind::Inside);
-}
-
-fn is_graded(c: &Clip) -> bool {
-    c.params.iter().any(|(p, _)| p.is_grade()) || c.curves.iter().any(|x| !x.is_identity())
 }
 
 fn filmstrip(app: &mut App, p: &Painter, t: &Timeline, c: &Clip, m: &MediaItem, body: Rect, visible: Rect) {
@@ -1393,7 +1389,7 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
                 _ => return,
             };
             let project = app.doc.project().clone();
-            let still = App::still_frames(&project);
+            let still = app.still_frames(&project);
             let all: Vec<_> = list.iter().map(|(m, r)| project.make_clips(*m, *r, still)).collect();
             let len: i64 = all.iter().filter_map(|c| c.first()).map(|c| c.1.duration).sum();
             let mut at = f.max(0.0);
@@ -1437,6 +1433,15 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
                 }
             }
         }
+        Payload::Library(LibraryItem::AudioEffect(kind)) => {
+            let target = layout.at(p.y).and_then(|r| Some((r, t.track(r)?.clip_at(f as i64)?.clone())));
+            if let Some((r, c)) = target.filter(|x| x.0.kind == TrackKind::Audio && !row_locked(x.0)) {
+                ghost(r, c.start, c.duration, kind.label());
+                if released {
+                    app.add_audio_effect(&[c.id], *kind);
+                }
+            }
+        }
         Payload::Library(LibraryItem::Transition(kind)) => {
             let Some(r) = layout.at(p.y).filter(|r| !row_locked(*r)) else { return };
             let near = t
@@ -1457,7 +1462,7 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
         }
         Payload::Library(item) => {
             let r = layout.target(p.y, TrackKind::Video, t.video.len());
-            let len = App::still_frames(app.doc.project());
+            let len = app.still_frames(app.doc.project());
             let mut at = f.max(0.0);
             if let Some((d, _)) = snap(app, t, &[at, at + len as f64], &[], m.shift, true) {
                 at += d;
