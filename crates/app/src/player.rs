@@ -442,7 +442,13 @@ fn draw_loop(shared: Arc<Shared>, notify: Notify) {
         let p = print(&project, t, frame);
         let known = shared.cache.lock().get(key, &p);
         let image = known.unwrap_or_else(|| {
-            let i = Arc::new(renderer.render(&project, t, frame, size.0, size.1));
+            let mut draw = || renderer.render(&project, t, frame, size.0, size.1);
+            let Ok(i) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut draw)) else {
+                // One frame that cannot be drawn must not end the pictures: it stays black.
+                renderer = Renderer::new(384 << 20, shared.engine.get());
+                return Arc::new(yc_render::Picture { w: size.0, h: size.1, data: [0, 0, 0, 255].repeat(size.0 * size.1) });
+            };
+            let i = Arc::new(i);
             shared.cache.lock().put(key, p, i.clone(), room);
             i
         });

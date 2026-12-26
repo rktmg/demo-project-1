@@ -71,7 +71,26 @@ pub struct TextEngine {
 
 impl Default for TextEngine {
     fn default() -> Self {
-        Self { fonts: FontSystem::new(), cache: SwashCache::new(), done: Vec::new(), layouts: Vec::new() }
+        let mut fonts = FontSystem::new();
+        if fonts.db().is_empty() {
+            own_font(fonts.db_mut());
+        }
+        Self::with(fonts)
+    }
+}
+
+/// A computer without any font still gets titles: the one of the interface is always here.
+fn own_font(db: &mut cosmic_text::fontdb::Database) {
+    db.load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
+    let name = db.faces().next().and_then(|f| f.families.first()).map(|f| f.0.clone());
+    if let Some(name) = name {
+        db.set_sans_serif_family(name);
+    }
+}
+
+impl TextEngine {
+    fn with(fonts: FontSystem) -> Self {
+        Self { fonts, cache: SwashCache::new(), done: Vec::new(), layouts: Vec::new() }
     }
 }
 
@@ -434,6 +453,15 @@ mod tests {
         let sum: f32 = s.px.iter().map(|p| p[3]).sum();
         let y: f32 = s.px.iter().enumerate().map(|(i, p)| (i / 640) as f32 * p[3]).sum();
         (sum, y / sum.max(1e-6))
+    }
+
+    #[test]
+    fn a_computer_without_fonts_still_writes() {
+        let mut db = cosmic_text::fontdb::Database::new();
+        own_font(&mut db);
+        let mut e = TextEngine::with(FontSystem::new_with_locale_and_db("en-US".into(), db));
+        assert!(ink(&mut e, &Title { text: "Hello World".into(), ..Title::default() }, 50).0 > 500.0);
+        assert!(ink(&mut e, &Title { text: "Hello".into(), font: "Not Here".into(), bold: true, ..Title::default() }, 50).0 > 200.0);
     }
 
     #[test]

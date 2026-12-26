@@ -4661,6 +4661,7 @@ dependencies = [
  "clap-sys",
  "cosmic-text",
  "earcutr",
+ "epaint_default_fonts",
  "libloading 0.9.1",
  "nnnoiseless",
  "parking_lot",

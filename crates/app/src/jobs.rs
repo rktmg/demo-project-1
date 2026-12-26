@@ -98,7 +98,9 @@ impl App {
                 std::thread::sleep(Duration::from_millis(60));
             }
             state.lock().started = Instant::now();
-            let r = if control.stopped() { Err("Cancelled".to_string()) } else { work(&control) };
+            // A fault in one job must not hold up those that wait for it.
+            let guarded = || std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&control)));
+            let r = if control.stopped() { Err("Cancelled".to_string()) } else { guarded().unwrap_or_else(|_| Err("A fault inside YamAarCut stopped this".into())) };
             let mut s = state.lock();
             let time = s.started.elapsed();
             s.result = Some(match r {
