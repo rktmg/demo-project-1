@@ -51,6 +51,46 @@ pub fn add_menu(app: &mut App, ui: &mut Ui, owner: Owner) {
             }
         });
     }
+    let found = app.plugins();
+    if !found.is_empty() {
+        ui.menu_button(tr("Plug-ins"), |ui| {
+            for f in found {
+                if ui.button(&f.name).on_hover_text(&f.vendor).clicked() {
+                    add(app, AudioFx::plugin(PluginRef { path: f.path, id: f.id, name: f.name, values: Default::default(), state: String::new() }));
+                    ui.close();
+                }
+            }
+        });
+    }
+}
+
+/// The knobs of a plug-in.
+fn knobs(app: &mut App, ui: &mut Ui, owner: Owner, i: usize, r: &PluginRef) {
+    let key = (r.path.clone(), r.id.clone());
+    let list = app.plugin_params.entry(key).or_insert_with(|| yc_render::clap::params(r)).clone();
+    let Some(list) = list else {
+        ui.label(RichText::new(tr("This plug-in cannot be loaded. The sound goes through unchanged.")).color(th().danger));
+        return;
+    };
+    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+        for p in list {
+            ui.horizontal(|ui| {
+                name(ui, &p.name);
+                let mut v = r.values.get(&p.id).copied().unwrap_or(p.default);
+                let mut s = egui::Slider::new(&mut v, p.min..=p.max);
+                if p.stepped {
+                    s = s.step_by(1.0);
+                }
+                if ui.add(s).named(&p.name).changed() {
+                    set(app, owner, i, &format!("Change {}", p.name), true, &|f| {
+                        if let Some(x) = &mut f.plugin {
+                            x.values.insert(p.id, v);
+                        }
+                    });
+                }
+            });
+        }
+    });
 }
 
 /// The chain as a short list.
@@ -163,6 +203,11 @@ pub fn editor(app: &mut App, ctx: &egui::Context) {
                 AudioFxKind::Compressor => {
                     transfer(app, ui, owner, i, &f);
                     values(app, ui, owner, i, &f);
+                }
+                AudioFxKind::Plugin => {
+                    if let Some(r) = &f.plugin {
+                        knobs(app, ui, owner, i, r);
+                    }
                 }
                 AudioFxKind::Limiter | AudioFxKind::Gate | AudioFxKind::Ducker | AudioFxKind::DeEsser => {
                     values(app, ui, owner, i, &f);

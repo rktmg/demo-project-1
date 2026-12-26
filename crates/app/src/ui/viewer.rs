@@ -35,6 +35,15 @@ pub fn timeline(app: &mut App, ui: &mut Ui) {
     one(app, ui, Viewer::Timeline);
 }
 
+/// Nothing but the picture, over the whole screen.
+pub fn whole(app: &mut App, ui: &mut Ui) {
+    let i = info(app, Viewer::Timeline);
+    let r = ui.available_rect_before_wrap();
+    let page = std::mem::replace(&mut app.page, Page::Deliver);
+    picture_area(app, ui, Viewer::Timeline, &i, r);
+    app.page = page;
+}
+
 struct Info {
     name: String,
     fps: Rational,
@@ -186,6 +195,14 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
     }
     if which == Viewer::Timeline && app.page == Page::Color {
         wipe(app, ui, r);
+    }
+    if which == Viewer::Timeline && app.prefs.safe_areas && !app.cinema {
+        for k in [0.9, 0.8] {
+            outline(ui.painter(), Rect::from_center_size(r.center(), r.size() * k), Color32::from_white_alpha(90), 1.0);
+        }
+        for d in [vec2(10.0, 0.0), vec2(0.0, 10.0)] {
+            ui.painter().line_segment([r.center() - d, r.center() + d], Stroke::new(1.0, Color32::from_white_alpha(90)));
+        }
     }
     let resp = ui.interact(r, ui.scope_id().with(("picture", key)), Sense::click_and_drag());
     if which == Viewer::Source {

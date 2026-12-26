@@ -285,6 +285,18 @@ pub fn show(app: &mut App, ctx: &Context) {
                     }
                 });
             }
+            Dialog::Preferences(page) => {
+                ui.set_width(460.0);
+                ui.heading(tr("Preferences"));
+                ui.add_space(6.0);
+                super::settings::preferences(app, ui, page);
+                buttons(ui, |ui| {
+                    if main_button(ui, tr("Close")) {
+                        keep = false;
+                    }
+                });
+            }
+            Dialog::Palette(text, chosen) => keep = super::settings::palette(app, ui, text, chosen),
             Dialog::Shortcuts => {
                 ui.set_width(520.0);
                 ui.heading(tr("Keyboard Shortcuts"));

@@ -209,6 +209,21 @@ pub static ALL: &[Command] = commands! {
     "zoom-in" "Zoom In" [repeats] => |a| a.zoom_by(1.5, None);
     "zoom-out" "Zoom Out" [repeats] => |a| a.zoom_by(1.0 / 1.5, None);
     "zoom-fit" "Zoom to Fit" => |a| a.zoom_fit();
+    "cinema" "Full Screen Picture" => |a| {
+        a.cinema = !a.cinema;
+        a.ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Fullscreen(a.cinema));
+    };
+    "edit-index" "Edit Index" => |a| a.index_open = !a.index_open;
+    "safe-areas" "Safe Areas" => |a| {
+        a.prefs.safe_areas = !a.prefs.safe_areas;
+        a.apply_prefs();
+    };
+    "preferences" "Preferences…" => |a| a.dialog = Some(Dialog::Preferences(0));
+    "palette" "Find a Command…" => |a| a.dialog = Some(Dialog::Palette(String::new(), 0));
+    "forget-proxies" "Remove Proxies" [if |a| !a.pool_pick.is_empty()] => |a| {
+        let ids = a.pool_pick.clone();
+        a.forget_proxies(&ids);
+    };
     "keyframes" "Keyframes" => |a| a.keyframes.open = !a.keyframes.open;
     // Color
     "node-serial" "Add Serial Node" [color] => |a| crate::ui::nodes::add_node(a, Join::Serial);
@@ -339,6 +354,10 @@ const STANDARD: &[(&str, &str)] = &[
     ("zoom-out", "Ctrl+-"),
     ("zoom-fit", "Shift+Z"),
     ("keyframes", "Ctrl+Shift+K"),
+    ("cinema", "P"),
+    ("edit-index", "Ctrl+Shift+I"),
+    ("preferences", "Ctrl+,"),
+    ("palette", "Ctrl+Shift+P"),
     ("node-serial", "Alt+S"),
     ("node-parallel", "Alt+P"),
     ("node-layer", "Alt+L"),

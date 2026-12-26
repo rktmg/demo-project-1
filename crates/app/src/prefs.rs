@@ -10,16 +10,14 @@ pub enum Language {
     #[default]
     English,
     Nepali,
-    Japanese,
 }
 
 impl Language {
-    pub const ALL: [Language; 3] = [Language::English, Language::Nepali, Language::Japanese];
+    pub const ALL: [Language; 2] = [Language::English, Language::Nepali];
     pub fn label(self) -> &'static str {
         match self {
             Language::English => "English",
             Language::Nepali => "नेपाली",
-            Language::Japanese => "日本語",
         }
     }
 }
@@ -92,19 +90,17 @@ pub struct Prefs {
     pub autosave_seconds: u64,
     pub still_seconds: f64,
     pub transition_frames: i64,
-    pub import_folders_as_bins: bool,
     pub recent: Vec<PathBuf>,
     pub lut_folders: Vec<PathBuf>,
     /// The input for voice-over; empty = the system's.
     pub microphone: String,
-    pub speaker: String,
     pub safe_areas: bool,
-    pub guides: bool,
     pub timeline_thumbnails: bool,
     pub waveforms: bool,
     /// Dragging the playhead is heard.
     pub scrub_sound: bool,
-    pub whisper_model: String,
+    /// Where plug-ins are looked for besides the usual folders.
+    pub plugin_folders: Vec<PathBuf>,
 }
 
 impl Default for Prefs {
@@ -126,17 +122,14 @@ impl Default for Prefs {
             autosave_seconds: 20,
             still_seconds: 5.0,
             transition_frames: 0,
-            import_folders_as_bins: true,
             recent: Vec::new(),
             lut_folders: Vec::new(),
             microphone: String::new(),
-            speaker: String::new(),
             safe_areas: false,
-            guides: true,
             timeline_thumbnails: true,
             waveforms: true,
             scrub_sound: true,
-            whisper_model: String::new(),
+            plugin_folders: Vec::new(),
         }
     }
 }

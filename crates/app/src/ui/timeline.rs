@@ -1058,8 +1058,8 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     let body = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - band));
     if rect.width() > 6.0 && !offline {
         match (r.kind, &item) {
-            (TrackKind::Video, Some(m)) if body.height() > 14.0 => filmstrip(app, &cp, t, c, m, body, visible),
-            (TrackKind::Audio, Some(m)) => {
+            (TrackKind::Video, Some(m)) if body.height() > 14.0 && app.prefs.timeline_thumbnails => filmstrip(app, &cp, t, c, m, body, visible),
+            (TrackKind::Audio, Some(m)) if app.prefs.waveforms => {
                 let wave = Rect::from_min_max(pos2(rect.left(), rect.top() + 13.0), pos2(rect.right(), rect.bottom() - 2.0));
                 waveform(app, &cp, geo, t, c, m, wave, visible);
             }
@@ -1681,5 +1681,41 @@ fn scroll_bar(app: &mut App, ui: &mut Ui, r: Rect, t: &Timeline) {
     ui.painter().rect_filled(bar, 3.0, c);
     if resp.dragged() {
         app.view.scroll = (app.view.scroll + resp.drag_delta().x as f64 / k).clamp(0.0, (total - span * 0.2).max(0.0));
+    }
+}
+
+/// The whole timeline in a narrow strip: a click goes there, and the lower timeline follows.
+pub fn overview(app: &mut App, ui: &mut Ui) {
+    let t = app.t().clone();
+    let rows = t.video.len() + t.audio.len();
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (rows as f32 * 9.0 + 10.0).clamp(30.0, 80.0)), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Whole timeline"));
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_filled(r, 0.0, th().back);
+    let len = t.duration().max(1) as f32;
+    let x = |f: i64| r.left() + 6.0 + (r.width() - 12.0) * f as f32 / len;
+    let h = (r.height() - 8.0) / rows.max(1) as f32;
+    for (i, (track, sound)) in t.video.iter().rev().map(|t| (t, false)).chain(t.audio.iter().map(|t| (t, true))).enumerate() {
+        let y = r.top() + 4.0 + i as f32 * h;
+        for c in &track.clips {
+            let b = Rect::from_min_max(pos2(x(c.start), y), pos2((x(c.end()) - 1.0).max(x(c.start) + 1.0), y + h - 1.0));
+            let color = match c.kind {
+                _ if sound => th().clip_audio,
+                ClipKind::Title(_) => th().clip_title,
+                ClipKind::Media { .. } => th().clip_video,
+                _ => th().clip_nested,
+            };
+            p.rect_filled(b, 1.5, if app.pick.has(c.id) { th().selected } else { color });
+        }
+    }
+    // The part the lower timeline shows.
+    let (a, b) = (app.view.scroll as i64, (app.view.scroll + app.view.width as f64 / app.view.zoom) as i64);
+    p.rect_stroke(Rect::from_x_y_ranges(x(a)..=x(b), r.y_range()).shrink(1.0), 2.0, Stroke::new(1.0, th().dim), StrokeKind::Inside);
+    p.vline(x(app.playhead()), r.y_range(), Stroke::new(1.5, th().playhead));
+    if let (true, Some(q)) = (resp.is_pointer_button_down_on() || resp.clicked(), resp.interact_pointer_pos()) {
+        let f = ((q.x - r.left() - 6.0) / (r.width() - 12.0) * len) as i64;
+        app.viewer = Viewer::Timeline;
+        app.go(f.clamp(0, len as i64));
+        app.reveal(f.max(0));
     }
 }

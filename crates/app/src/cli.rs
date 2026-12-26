@@ -219,7 +219,6 @@ impl Shot {
                 if let Some(l) = &self.language {
                     app.prefs.language = match l.as_str() {
                         "ne" => Language::Nepali,
-                        "ja" => Language::Japanese,
                         _ => Language::English,
                     };
                 }

@@ -15,6 +15,7 @@ mod sound;
 mod prefs;
 mod theme;
 mod ui;
+mod vim;
 mod work;
 
 #[cfg(test)]

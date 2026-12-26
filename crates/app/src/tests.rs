@@ -701,3 +701,114 @@ fn the_sound_device_is_the_clock() {
     let (drawn, skipped) = player.stats();
     println!("drawn {drawn}, skipped {skipped}");
 }
+
+#[test]
+fn vim_keys_edit_the_timeline() {
+    let mut u = Ui::edited();
+    u.app().prefs.keys = crate::prefs::KeySet::Vim;
+    u.app().apply_prefs();
+    // The cursor goes to the first picture track.
+    let type_ = |u: &mut Ui, t: &str| {
+        for c in t.chars() {
+            u.h.event(Event::Text(c.to_string()));
+            u.h.step();
+        }
+        u.steps(2);
+    };
+    let at = u.app().t().video.len() - 1;
+    u.app().vim.track = at;
+    type_(&mut u, "30ls");
+    assert_eq!(u.layout(V1), [(0, 30), (30, 100), (100, 200)]);
+    assert_eq!(u.layout(A1), u.layout(V1));
+    // To the next clip and back, then away with the one under the cursor.
+    type_(&mut u, "w");
+    assert_eq!(u.app().playhead(), 100);
+    type_(&mut u, "bdd");
+    assert_eq!(u.layout(V1), [(0, 30), (30, 130)]);
+    type_(&mut u, "p");
+    assert_eq!(u.layout(V1), [(0, 30), (30, 100), (100, 200)]);
+    type_(&mut u, "uu");
+    assert_eq!(u.layout(V1), [(0, 30), (30, 100), (100, 200)]);
+    // An operator over a movement, on part of a clip, and again.
+    type_(&mut u, "0d10l");
+    assert_eq!(u.layout(V1), [(0, 20), (20, 90), (90, 190)]);
+    type_(&mut u, ".");
+    assert_eq!(u.layout(V1), [(0, 10), (10, 80), (80, 180)]);
+    // A macro, played twice.
+    type_(&mut u, "0qad5lq2@a");
+    assert_eq!(u.app().t().duration(), 180 - 15);
+    // A selection of frames.
+    type_(&mut u, "0v4ld");
+    assert_eq!(u.app().t().duration(), 160);
+    type_(&mut u, ":clip opacity 40");
+    u.key(Key::Enter, NO);
+    assert_eq!(u.app().t().video[0].clips[0].params.at(ParamId::Opacity, 0), 40.0);
+    // The other keys, and back.
+    u.key(Key::Backslash, Modifiers::COMMAND);
+    u.key(Key::B, NO);
+    assert_eq!(u.app().tool, Tool::Blade);
+    u.key(Key::Backslash, Modifiers::COMMAND);
+    assert_eq!(u.app().vim.mode, crate::vim::Mode::Normal);
+}
+
+#[test]
+fn keyframes_are_moved_and_shaped() {
+    let mut u = Ui::edited();
+    let id = u.app().t().video[0].clips[0].id;
+    u.app().pick = Pick::Clips(vec![id]);
+    crate::ui::inspector::change(u.app(), "Keys", &[id], false, |c| {
+        c.params.set(ParamId::PosX, 0, 0.0);
+        c.params.modify(ParamId::PosX, |a| [(0, 0.0), (50, 100.0)].iter().for_each(|k| a.set_key(k.0, k.1)));
+    });
+    u.app().keyframes.open = true;
+    u.steps(4);
+    let anim = |u: &mut Ui| u.app().t().clip(id).unwrap().params.get(ParamId::PosX);
+    let g = u.h.get_by_label("Keyframe graph").rect();
+    // One row; the clip's hundred frames fill the width.
+    let scale = (g.width() - 16.0) / 102.0;
+    let x = |f: f32| g.left() + (f + 1.0) * scale;
+    let y = g.top() + 30.0;
+    u.drag(pos2(x(50.0), y), pos2(x(70.0), y));
+    assert_eq!(anim(&mut u).keys[1].frame, 70);
+    assert_eq!(u.app().doc.undo_name(), Some("Move Keyframes"));
+    u.h.get_by_label("Ease In and Out").click();
+    u.steps(3);
+    assert_eq!(anim(&mut u).keys[1].interp, Interp::EaseInOut);
+    u.key(Key::Delete, NO);
+    assert_eq!(anim(&mut u).keys.len(), 1);
+    assert_eq!(u.app().t().video[0].clips.len(), 2, "the clip itself stays");
+}
+
+#[test]
+fn settings_palette_and_all_pages() {
+    let mut u = Ui::edited();
+    u.app().run("preferences");
+    u.steps(3);
+    for p in ["Editing", "Playback", "Media", "Sound", "General"] {
+        // The page bar has names like these, but they end in “page”.
+        u.h.get_by_label(p).click();
+        u.steps(3);
+    }
+    u.h.get_by_label("Light").click();
+    u.steps(3);
+    assert_eq!(u.app().prefs.look, crate::prefs::Look::Light);
+    u.key(Key::Escape, NO);
+    u.app().run("palette");
+    u.steps(3);
+    let before = u.app().t().video.len();
+    u.h.event(Event::Text("add video tr".into()));
+    u.steps(2);
+    u.key(Key::Enter, NO);
+    assert_eq!((u.app().t().video.len(), u.app().dialog.clone()), (before + 1, None));
+    for p in ["Media page", "Cut page", "Edit page"] {
+        u.h.get_by_label(p).click();
+        u.steps(4);
+    }
+    u.app().run("edit-index");
+    u.app().run("safe-areas");
+    u.steps(4);
+    u.app().run("cinema");
+    u.steps(4);
+    u.key(Key::Escape, NO);
+    assert!(!u.app().cinema);
+}

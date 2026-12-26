@@ -22,11 +22,9 @@ fn table(text: &'static str) -> Table {
 /// The text in the chosen language.
 pub fn tr(text: &str) -> &str {
     static NEPALI: OnceLock<Table> = OnceLock::new();
-    static JAPANESE: OnceLock<Table> = OnceLock::new();
     let t = match NOW.load(Ordering::Relaxed) {
         0 => return text,
-        1 => NEPALI.get_or_init(|| table(include_str!("lang/ne.tsv"))),
-        _ => JAPANESE.get_or_init(|| table(include_str!("lang/ja.tsv"))),
+        _ => NEPALI.get_or_init(|| table(include_str!("lang/ne.tsv"))),
     };
     t.get(text).copied().unwrap_or(text)
 }

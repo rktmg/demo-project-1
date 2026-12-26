@@ -15,6 +15,7 @@ pub mod nodes;
 pub mod nodeview;
 pub mod pool;
 pub mod rack;
+pub mod settings;
 pub mod shortcuts;
 pub mod timeline;
 pub mod top;
@@ -44,6 +45,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.import(dropped);
     }
     let bar = Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(8, 3));
+    if app.cinema {
+        return egui::CentralPanel::no_frame().frame(Frame::new().fill(egui::Color32::BLACK)).show(ui, |ui| viewer::whole(app, ui)).inner;
+    }
     Panel::top("menu").exact_size(30.0).frame(bar).show(ui, |ui| top::menu_bar(app, ui));
     Panel::bottom("pages").exact_size(34.0).frame(bar).show(ui, |ui| top::page_bar(app, ui));
     let panel = Frame::new().fill(th().panel);
@@ -59,13 +63,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     };
     match app.page {
-        Page::Edit | Page::Media | Page::Cut => {
+        Page::Media => {
+            Panel::right("inspector").resizable(true).default_size(306.0).size_range(250.0..=460.0).frame(panel).show(ui, |ui| fill(ui, |ui| inspector::show(app, ui)));
+            Panel::top("media viewers")
+                .resizable(true)
+                .default_size(height * 0.55)
+                .size_range(200.0..=(height - 160.0).max(201.0))
+                .frame(Frame::new().fill(th().back))
+                .show(ui, |ui| fill(ui, |ui| viewer::pair(app, ui)));
+            egui::CentralPanel::no_frame().frame(panel).show(ui, |ui| fill(ui, |ui| pool::show(app, ui)));
+        }
+        Page::Edit | Page::Cut => {
             Panel::bottom("timeline")
                 .resizable(true)
                 .default_size(height * 0.47)
                 .size_range(170.0..=(height - 200.0).max(171.0))
                 .frame(panel)
-                .show(ui, |ui| fill(ui, |ui| timeline::show(app, ui)));
+                .show(ui, |ui| {
+                    fill(ui, |ui| {
+                        if app.page == Page::Cut {
+                            timeline::overview(app, ui);
+                        }
+                        timeline::show(app, ui);
+                    })
+                });
             keys(app, ui);
             Panel::left("pool")
                 .resizable(true)
@@ -183,6 +204,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.comp.maker = None;
     }
     rack::editor(app, ui.ctx());
+    settings::edit_index(app, ui.ctx());
     dialogs::show(app, ui.ctx());
     // Files held over the window.
     if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {

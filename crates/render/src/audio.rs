@@ -73,6 +73,8 @@ fn memory(fx: &[AudioFx]) -> i64 {
 
 struct Slot {
     kind: AudioFxKind,
+    /// File and name of a plug-in.
+    plugin: Option<(std::path::PathBuf, String)>,
     fx: Box<dyn Fx>,
     on: bool,
 }
@@ -90,12 +92,16 @@ impl Rack {
     fn run(&mut self, chain: &[AudioFx], at: i64, begin: i64, frame: &dyn Fn(i64) -> f64, buf: &mut [f32], listen: Listen) {
         self.0.truncate(chain.len());
         for (i, f) in chain.iter().enumerate() {
-            let fits = self.0.get(i).is_some_and(|s| s.kind == f.kind && (s.on || !f.enabled));
+            let plugin = f.plugin.as_ref().map(|p| (p.path.clone(), p.id.clone()));
+            let fits = self.0.get(i).is_some_and(|s| s.kind == f.kind && s.plugin == plugin && (s.on || !f.enabled));
             if !fits {
-                let slot = Slot { kind: f.kind, fx: dsp::make(f.kind), on: f.enabled };
+                let slot = Slot { kind: f.kind, plugin, fx: dsp::make_for(f), on: f.enabled };
                 if i < self.0.len() { self.0[i] = slot } else { self.0.push(slot) }
             }
             self.0[i].on = f.enabled;
+            if let Some(p) = &f.plugin {
+                self.0[i].fx.set(&p.values);
+            }
         }
         let mut key = [0.0f32; PIECE * 2];
         for (k, piece) in buf.chunks_mut(PIECE * 2).enumerate() {

@@ -36,6 +36,8 @@ fn switched(app: &App, id: &str) -> Option<bool> {
         "snapping" => app.snapping,
         "linked" => app.linked,
         "loop" => app.looping,
+        "safe-areas" => app.prefs.safe_areas,
+        "edit-index" => app.index_open,
         "keyframes" => app.keyframes.open,
         "multicam-view" => app.multicam_view,
         _ => return None,
@@ -61,7 +63,7 @@ const TIMELINE: &[&str] = &[
     "delete-empty-tracks", "-", "caption", "split-caption", "record", "-", "leave-nested", "multicam", "multicam-view", "-", "new-timeline", "duplicate-timeline", "delete-timeline",
 ];
 const MARK: &[&str] = &["mark-in", "mark-out", "mark-clip", "clear-marks", "-", "marker", "edit-marker", "next-marker", "previous-marker"];
-const VIEW: &[&str] = &["keyframes", "-", "snapping", "linked", "loop", "-", "zoom-in", "zoom-out", "zoom-fit"];
+const VIEW: &[&str] = &["cinema", "safe-areas", "edit-index", "keyframes", "-", "snapping", "linked", "loop", "-", "zoom-in", "zoom-out", "zoom-fit"];
 const CLIP: &[&str] = &[
     "split", "join", "-", "trim-start", "trim-end", "ripple-start", "ripple-end", "-", "speed", "freeze", "transition", "enable", "link", "-",
     "compound", "decompose", "open-nested", "-", "sync-sound", "find-cuts", "stabilize",
@@ -70,8 +72,22 @@ const CLIP: &[&str] = &[
 pub fn menu_bar(app: &mut App, ui: &mut Ui) {
     let full = ui.max_rect();
     egui::MenuBar::new().ui(ui, |ui| {
-        ui.menu_button(RichText::new(APP_NAME).strong().color(th().bright), |ui| entries(app, ui, &["shortcuts", "about", "-", "quit"]));
-        ui.menu_button(tr("File"), |ui| entries(app, ui, FILE));
+        ui.menu_button(RichText::new(APP_NAME).strong().color(th().bright), |ui| entries(app, ui, &["preferences", "palette", "shortcuts", "about", "-", "quit"]));
+        ui.menu_button(tr("File"), |ui| {
+            entries(app, ui, FILE);
+            let recent = app.prefs.recent.clone();
+            ui.add_enabled_ui(!recent.is_empty(), |ui| {
+                ui.menu_button(tr("Open Recent"), |ui| {
+                    for p in recent {
+                        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                            app.guarded(After::Open(p));
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        });
         ui.menu_button(tr("Edit"), |ui| entries(app, ui, EDIT));
         ui.menu_button(tr("Clip"), |ui| clip_menu(app, ui));
         ui.menu_button(tr("Timeline"), |ui| entries(app, ui, TIMELINE));
@@ -90,6 +106,12 @@ pub fn menu_bar(app: &mut App, ui: &mut Ui) {
 /// The Clip menu, also shown by a right click on a clip.
 pub fn clip_menu(app: &mut App, ui: &mut Ui) {
     entries(app, ui, CLIP);
+    if let Some((_, c)) = app.primary() {
+        if ui.button(tr("Rename…")).clicked() {
+            app.dialog = Some(Dialog::Rename(Renaming::Clip(c.id), c.name.clone()));
+            ui.close();
+        }
+    }
     let sel = !app.selected().is_empty();
     ui.add_enabled_ui(sel, |ui| {
         ui.menu_button(tr("Clip Color"), |ui| {
@@ -150,7 +172,11 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
     let p = ui.painter();
     let side = left - full.left() - 16.0;
     let at = |g: &std::sync::Arc<egui::Galley>| egui::pos2(full.left() + 4.0, full.center().y - g.size().y / 2.0);
-    if let Some((text, bad, _)) = &app.status {
+    let vim = app.prefs.keys == crate::prefs::KeySet::Vim && matches!(app.page, Page::Edit | Page::Cut);
+    if let (true, None) = (vim, &app.status) {
+        let g = fit_text(p, &crate::vim::status(app), egui::FontId::monospace(12.0), th().text, side);
+        p.galley(at(&g), g, th().text);
+    } else if let Some((text, bad, _)) = &app.status {
         let c = if *bad { th().danger.lerp_to_gamma(th().bright, 0.35) } else { th().text };
         let g = fit_text(p, text, egui::FontId::proportional(12.0), c, side);
         p.galley(at(&g), g, th().text);

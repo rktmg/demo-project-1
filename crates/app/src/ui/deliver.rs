@@ -5,7 +5,8 @@ use crate::theme::*;
 use eframe::egui::{self, RichText, Ui};
 use std::sync::atomic::Ordering;
 use yc_core::time::timecode;
-use yc_render::{Format, Quality};
+use crate::lang::tr;
+use yc_render::{Format, Quality, Subtitles};
 
 pub fn settings(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Export Settings", |_| {});
@@ -63,6 +64,39 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
                 ui.label(RichText::new(format!("{x}×{y}, {} fps", app.t().fps.label())).color(th().dim).small());
             });
         }
+        let d = &mut app.deliver;
+        if d.format.has_quality() && d.format.has_picture() {
+            row(ui, "Data Rate", &mut |ui| {
+                ui.add(egui::DragValue::new(&mut d.bitrate).range(0..=400_000).speed(100.0).suffix(" kbit/s")).named("Data Rate");
+                ui.label(RichText::new(tr("0 = by quality")).color(th().dim).small());
+            });
+        }
+        if d.format.has_hardware() {
+            row(ui, "Encoder", &mut |ui| drop(ui.checkbox(&mut d.hardware, tr("On the graphics card"))));
+        } else {
+            d.hardware = false;
+        }
+        if d.format.has_picture() {
+            row(ui, "Subtitles", &mut |ui| {
+                let names = [(Subtitles::Burn, "In the picture"), (Subtitles::Track, "As a track"), (Subtitles::File, "As a file"), (Subtitles::Off, "None")];
+                let now = names.iter().find(|n| n.0 == d.subtitles).map_or("", |n| n.1);
+                egui::ComboBox::from_id_salt("subtitles").selected_text(tr(now)).width(w).show_ui(ui, |ui| {
+                    for (s, n) in names {
+                        ui.selectable_value(&mut d.subtitles, s, tr(n));
+                    }
+                }).response.named("Subtitles");
+            });
+        }
+        row(ui, "Loudness", &mut |ui| {
+            let names = [(0.0, "As it is"), (-14.0, "−14 LUFS (YouTube, Spotify)"), (-16.0, "−16 LUFS (Podcasts)"), (-23.0, "−23 LUFS (EBU R128)"), (-24.0, "−24 LUFS (ATSC A/85)")];
+            let now = names.iter().find(|n| n.0 == d.loudness).map_or("", |n| n.1);
+            egui::ComboBox::from_id_salt("loudness").selected_text(tr(now)).width(w).show_ui(ui, |ui| {
+                for (l, n) in names {
+                    ui.selectable_value(&mut d.loudness, l, tr(n));
+                }
+            }).response.named("Loudness");
+        });
+        row(ui, "Files", &mut |ui| drop(ui.checkbox(&mut d.each_clip, tr("One for each clip of the first track"))));
         let marked = app.t().marked_range();
         row(ui, "Range", &mut |ui| {
             ui.selectable_value(&mut app.deliver.range_only, false, "Whole timeline");

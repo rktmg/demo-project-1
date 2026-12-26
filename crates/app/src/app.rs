@@ -125,6 +125,9 @@ pub enum Dialog {
     Marker { index: usize, name: String, note: String, color: [u8; 3] },
     Recover(PathBuf),
     Shortcuts,
+    Preferences(usize),
+    /// The list of all commands: what was typed, and the chosen line.
+    Palette(String, usize),
     Rename(Renaming, String),
     Multicam { media: Vec<Id>, by: crate::nested::SyncBy },
 }
@@ -214,6 +217,13 @@ pub struct App {
     pub color: crate::ui::color::ColorState,
     pub comp: crate::ui::composite::CompState,
     pub keyframes: crate::ui::keyframes::KeyState,
+    pub vim: crate::vim::Vim,
+    /// Only the picture, over the whole screen.
+    pub cinema: bool,
+    pub index_open: bool,
+    plugins: Option<Vec<yc_render::clap::Found>>,
+    /// Knobs of plug-ins, asked for once.
+    pub plugin_params: HashMap<(PathBuf, String), Option<Vec<yc_render::clap::Param>>>,
     pub sound: crate::sound::SoundState,
     pub keymap: crate::commands::Keymap,
     /// The text field of the inspector gets the keyboard with the next picture.
@@ -355,6 +365,11 @@ impl App {
             color: Default::default(),
             comp: Default::default(),
             keyframes: Default::default(),
+            vim: Default::default(),
+            cinema: false,
+            index_open: false,
+            plugins: None,
+            plugin_params: HashMap::new(),
             sound: Default::default(),
             keymap: Default::default(),
             focus_text: false,
@@ -422,6 +437,29 @@ impl App {
             }
             self.saved_prefs = p.clone();
         }
+    }
+
+    /// The plug-ins of this computer, looked for when they are first asked for.
+    pub fn plugins(&mut self) -> Vec<yc_render::clap::Found> {
+        let own = self.prefs.plugin_folders.clone();
+        let usual = self.data_dir.is_some();
+        self.plugins.get_or_insert_with(|| {
+            let mut all = if usual { yc_render::clap::folders() } else { Vec::new() };
+            all.extend(own);
+            yc_render::clap::scan(&all)
+        }).clone()
+    }
+
+    pub fn forget_plugins(&mut self) {
+        self.plugins = None;
+    }
+
+    pub fn plugin_folder_dialog(&mut self) {
+        self.ask_path(|d| d.pick_folder(), |a, p| {
+            a.prefs.plugin_folders.push(p);
+            a.apply_prefs();
+            a.forget_plugins();
+        });
     }
 
     pub fn t(&self) -> &Timeline {
@@ -1772,5 +1810,11 @@ impl App {
                 .map_err(|e: ExportError| e.to_string())?;
             Ok(Box::new(|_| ()))
         });
+    }
+}
+
+impl Pick {
+    pub fn has(&self, id: Id) -> bool {
+        matches!(self, Pick::Clips(v) if v.contains(&id))
     }
 }

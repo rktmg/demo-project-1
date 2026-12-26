@@ -3,6 +3,7 @@
 //! viewer and the export.
 
 mod audio;
+pub mod clap;
 pub mod compose;
 pub mod dsp;
 mod effects;

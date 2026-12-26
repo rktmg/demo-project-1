@@ -181,6 +181,13 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
             ui.close();
         }
         ui.separator();
+        for id in ["multicam", "proxies", "forget-proxies"] {
+            super::top::entry(app, ui, id);
+        }
+        if ui.button("Rename…").clicked() {
+            app.dialog = Some(Dialog::Rename(Renaming::Media(m.id), m.name.clone()));
+            ui.close();
+        }
         if ui.button("Relink…").clicked() {
             app.relink_dialog(m.id);
             ui.close();

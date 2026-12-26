@@ -16,7 +16,13 @@ bytemuck = "1.25"
 nnnoiseless = { version = "0.5", default-features = false }
 realfft = "3"
 earcutr = "0.4"
+clap-sys = "0.6"
+libloading = "0.9"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12", "gles"] }
+
+[[example]]
+name = "gain"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true

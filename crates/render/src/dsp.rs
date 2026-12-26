@@ -22,6 +22,8 @@ fn db(x: f32) -> f32 {
 pub trait Fx: Send {
     /// `v` holds the settings, `key` the sound a side chain listens to.
     fn run(&mut self, buf: &mut [f32], v: &[f32], key: Option<&[f32]>);
+    /// The settings of a plug-in, by its own numbers.
+    fn set(&mut self, _: &std::collections::BTreeMap<u32, f64>) {}
     /// Samples the sound comes out later than it went in.
     fn latency(&self) -> usize {
         0
@@ -29,6 +31,14 @@ pub trait Fx: Send {
     /// How much a dynamics effect turns down right now, in dB.
     fn reduction(&self) -> f32 {
         0.0
+    }
+}
+
+/// An effect ready to run, plug-ins included.
+pub fn make_for(f: &AudioFx) -> Box<dyn Fx> {
+    match &f.plugin {
+        Some(p) => Box::new(crate::clap::Plugin::new(p)),
+        None => make(f.kind),
     }
 }
 
@@ -40,6 +50,7 @@ pub fn latency(f: &AudioFx) -> usize {
         AudioFxKind::NoiseReduction => N,
         AudioFxKind::VoiceIsolation => FRAME * 2,
         AudioFxKind::PitchShift => crate::stretch::LATE as usize,
+        AudioFxKind::Plugin => f.plugin.as_ref().map_or(0, |p| crate::clap::latency(p)),
         _ => 0,
     }
 }
@@ -52,7 +63,7 @@ pub fn memory(f: &AudioFx) -> usize {
         AudioFxKind::Reverb => v(2) * 1000.0 + v(3),
         // Until the echoes are 60 dB down.
         AudioFxKind::Delay => v(1) * (1.0 + 6.9 / -v(2).clamp(0.001, 0.95).ln()),
-        AudioFxKind::NoiseReduction => 1500.0,
+        AudioFxKind::NoiseReduction | AudioFxKind::Plugin => 1500.0,
         AudioFxKind::VoiceIsolation => 500.0,
         AudioFxKind::Compressor => v(3) * 3.0,
         AudioFxKind::Ducker | AudioFxKind::Gate => v(3) + v(4) * 3.0,

@@ -10,6 +10,9 @@ pub fn handle(app: &mut App, ctx: &Context) {
     if ctx.text_edit_focused() || app.dialog.is_some() || app.comp.finder.is_some() {
         return;
     }
+    if app.prefs.keys == crate::prefs::KeySet::Vim && matches!(app.page, Page::Edit | Page::Cut) && crate::vim::handle(app, ctx) {
+        return;
+    }
     let events = ctx.input(|i| i.events.clone());
     for e in events {
         match e {
@@ -43,7 +46,7 @@ pub fn handle(app: &mut App, ctx: &Context) {
     }
 }
 
-fn press(app: &mut App, k: Chord, repeat: bool) {
+pub fn press(app: &mut App, k: Chord, repeat: bool) {
     if k.key == Key::Escape {
         return escape(app);
     }
@@ -62,7 +65,9 @@ fn press(app: &mut App, k: Chord, repeat: bool) {
 
 /// Ends what is going on, the innermost first.
 fn escape(app: &mut App) {
-    if app.page == Page::Color && (app.color.picking || app.color.wipe.is_some()) {
+    if app.cinema {
+        app.run("cinema");
+    } else if app.page == Page::Color && (app.color.picking || app.color.wipe.is_some()) {
         app.color.picking = false;
         app.color.wipe = None;
     } else if app.drag.take().is_some() || app.doc.in_gesture() {
@@ -105,7 +110,7 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
             "split-caption", "record",
         ],
     ),
-    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "keyframes", "zoom-in", "zoom-out", "zoom-fit"]),
+    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "keyframes", "zoom-in", "zoom-out", "zoom-fit", "cinema", "edit-index", "palette", "preferences"]),
     ("Color Page", &["node-serial", "node-parallel", "node-layer", "node-toggle", "node-delete", "bypass", "highlight", "grab-still"]),
     ("Compositing Page", &["comp-find", "comp-view", "comp-toggle", "comp-rename", "comp-duplicate", "comp-delete", "comp-fit"]),
     ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "project-settings", "new-timeline", "shortcuts", "quit"]),
