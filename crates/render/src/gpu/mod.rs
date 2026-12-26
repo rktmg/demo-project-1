@@ -473,6 +473,11 @@ impl Gpu {
         self.pass("mix", &[a, b], &[t])
     }
 
+    /// One of the kernels made for nodes.
+    pub fn node(&self, name: &'static str, inputs: &[&Tex], params: &[f32], size: (usize, usize)) -> Tex {
+        self.pass_with(name, inputs, params, None, size)
+    }
+
     pub fn blanking(&self, t: &Tex, bars: (f32, f32)) -> Tex {
         self.pass("blanking", &[t], &[bars.0, bars.1])
     }

@@ -513,10 +513,13 @@ impl Renderer {
                 });
                 i.into()
             }
-            NodeKind::Ellipse | NodeKind::Rectangle | NodeKind::Polygon => {
+            NodeKind::Ellipse | NodeKind::Rectangle => {
+                let before = self.wire(g, n, 0, frame);
+                plain_shape(&e, n, frame, (w, h), before.as_ref())
+            }
+            NodeKind::Polygon => {
                 let before = self.wire(g, n, 0, frame).map(|m| e.cpu(&m));
-                let own = shape(n, frame, w, h);
-                combined(own, before.as_deref(), n, frame).into()
+                joined(drawn_shape(n, frame, w, h), before.as_deref(), &Joining::of(n, frame, before.is_some())).into()
             }
             NodeKind::Wand => {
                 let Some(p) = self.wire(g, n, 0, frame) else { return clear() };
@@ -797,20 +800,22 @@ fn merge(e: &Engine, below: &Pic, top: &Pic, n: &CompNode, frame: i64, l: &Look2
         return e.draw(below.clone(), top, &place, opacity, mode);
     }
     let clear = e.solid(l.w as usize, l.h as usize, [0.0; 4]);
-    let top = e.cpu(&e.draw(clear, top, &place, opacity, BlendMode::Normal));
-    let mut d = own(e, below);
-    let w = d.w;
-    d.map(|x, y, d| {
-        let s = top.px[y * w + x];
-        let (keep_s, keep_d) = match how {
-            1 => (d[3], 0.0),
-            2 => (1.0 - d[3], 0.0),
-            3 => (d[3], 1.0 - s[3]),
-            _ => (1.0 - d[3], 1.0 - s[3]),
-        };
-        std::array::from_fn(|i| s[i] * keep_s + d[i] * keep_d)
-    });
-    d.into()
+    let top = e.draw(clear, top, &place, opacity, BlendMode::Normal);
+    e.node("operate", &[below, &top], &[how as f32], below.size(), |i| {
+        let (mut d, top) = ((*i[0]).clone(), &i[1]);
+        let w = d.w;
+        d.map(|x, y, d| {
+            let s = top.px[y * w + x];
+            let (keep_s, keep_d) = match how {
+                1 => (d[3], 0.0),
+                2 => (1.0 - d[3], 0.0),
+                3 => (d[3], 1.0 - s[3]),
+                _ => (1.0 - d[3], 1.0 - s[3]),
+            };
+            std::array::from_fn(|i| s[i] * keep_s + d[i] * keep_d)
+        });
+        d
+    })
 }
 
 fn transform(e: &Engine, p: &Pic, n: &CompNode, frame: i64, l: &Look2) -> Pic {
@@ -899,15 +904,17 @@ fn colour(e: &Engine, p: &Pic, n: &CompNode, frame: i64) -> Pic {
             None => p.clone(),
         };
     }
-    let mut i = own(e, p);
     if n.kind == NodeKind::Brightness {
         let (light, contrast, gamma, alpha) = (f(0), f(1), 1.0 / f(2).max(0.01), f(3));
-        i.map(|_, _, p| {
-            let c = straight(p).map(|v| ((v - 0.5) * contrast + 0.5 + light).max(0.0).powf(gamma));
-            let a = p[3] * alpha;
-            [c[0] * a, c[1] * a, c[2] * a, a]
+        return e.node("light", &[p], &[light, contrast, gamma, alpha], (w, h), |i| {
+            let mut i = (*i[0]).clone();
+            i.map(|_, _, p| {
+                let c = straight(p).map(|v| ((v - 0.5) * contrast + 0.5 + light).max(0.0).powf(gamma));
+                let a = p[3] * alpha;
+                [c[0] * a, c[1] * a, c[2] * a, a]
+            });
+            i
         });
-        return i.into();
     }
     let (gain, lift, gamma, contrast, sat) = (f(0), f(1), 1.0 / f(2).max(0.01), f(3), f(4));
     let (s, c) = f(5).to_radians().sin_cos();
@@ -920,16 +927,22 @@ fn colour(e: &Engine, p: &Pic, n: &CompNode, frame: i64) -> Pic {
         [(1.0 - c) * k + r, c + (1.0 - c) * k, (1.0 - c) * k - r],
         [(1.0 - c) * k - r, (1.0 - c) * k + r, c + (1.0 - c) * k],
     ];
-    i.map_color(|c| {
-        let mut c = c.map(|v| {
-            let v = (v * gain + lift * (1.0 - v)).max(0.0);
-            (v.powf(gamma) - 0.5) * contrast + 0.5
+    let tint = tint.map(|t| lerp(1.0, t, much));
+    let mut params = vec![gain, lift, gamma, contrast, sat];
+    params.extend(turn.iter().flatten().chain(&tint));
+    e.node("correct", &[p], &params, (w, h), |i| {
+        let mut i = (*i[0]).clone();
+        i.map_color(|c| {
+            let mut c = c.map(|v| {
+                let v = (v * gain + lift * (1.0 - v)).max(0.0);
+                (v.powf(gamma) - 0.5) * contrast + 0.5
+            });
+            c = std::array::from_fn(|i| turn[i][0] * c[0] + turn[i][1] * c[1] + turn[i][2] * c[2]);
+            let y = luma(c);
+            std::array::from_fn(|i| (y + (c[i] - y) * sat) * tint[i])
         });
-        c = std::array::from_fn(|i| turn[i][0] * c[0] + turn[i][1] * c[1] + turn[i][2] * c[2]);
-        let y = luma(c);
-        std::array::from_fn(|i| (y + (c[i] - y) * sat) * lerp(1.0, tint[i], much))
-    });
-    i.into()
+        i
+    })
 }
 
 fn matte(mut i: Image, n: &CompNode, frame: i64, l: &Look2, garbage: Option<&Image>, solid: Option<&Image>) -> Image {
@@ -966,58 +979,87 @@ fn matte(mut i: Image, n: &CompNode, frame: i64, l: &Look2, garbage: Option<&Ima
     i
 }
 
-/// A drawn mask before it meets the one that comes in.
-fn shape(n: &CompNode, frame: i64, w: usize, h: usize) -> Image {
+/// How a mask meets the one that comes in.
+struct Joining {
+    level: f32,
+    invert: bool,
+    /// 0 add, 1 subtract, 2 intersect, 3 replace, -1 there is none.
+    how: i32,
+}
+
+impl Joining {
+    fn of(n: &CompNode, frame: i64, before: bool) -> Self {
+        Self {
+            level: n.get("Level", frame) as f32,
+            invert: n.get("Invert", frame) > 0.5,
+            how: if before { n.get("Combine", frame).round() as i32 } else { -1 },
+        }
+    }
+}
+
+/// A mask drawn with points.
+fn drawn_shape(n: &CompNode, frame: i64, w: usize, h: usize) -> Image {
+    let f = |s: &str| n.get(s, frame) as f32;
+    let (wf, hf) = (w as f32, h as f32);
+    let centre = (f("Center") * wf, n.at(1, frame) as f32 * hf);
+    let (s, c) = f("Angle").to_radians().sin_cos();
+    let size = f("Size");
+    let points = n.path.as_ref().map(|p| p.at(frame)).unwrap_or_default();
+    let line: Vec<_> = AnimPath::outline(&points, hf * size.max(0.05))
+        .into_iter()
+        .map(|(x, y)| {
+            let (x, y) = (x * size * hf, y * size * hf);
+            (centre.0 + x * c - y * s, centre.1 + x * s + y * c)
+        })
+        .collect();
+    let mut i = grade::fill(&line, w, h);
+    effects::spread_alpha(&mut i, f("Border") * hf);
+    i.map(|_, _, p| [p[3]; 4]);
+    let soft = f("Soft Edge") * hf;
+    if soft > 0.1 {
+        blur(&mut i, soft as f64 / 3.0);
+    }
+    i
+}
+
+/// An ellipse or a rectangle, joined to the mask before it.
+fn plain_shape(e: &Engine, n: &CompNode, frame: i64, (w, h): (usize, usize), before: Option<&Pic>) -> Pic {
     let f = |s: &str| n.get(s, frame) as f32;
     let (wf, hf) = (w as f32, h as f32);
     let centre = (f("Center") * wf, n.at(1, frame) as f32 * hf);
     let soft = f("Soft Edge") * hf;
     let (s, c) = f("Angle").to_radians().sin_cos();
-    if n.kind == NodeKind::Polygon {
-        let size = f("Size");
-        let points = n.path.as_ref().map(|p| p.at(frame)).unwrap_or_default();
-        let line: Vec<_> = AnimPath::outline(&points, hf * size.max(0.05))
-            .into_iter()
-            .map(|(x, y)| {
-                let (x, y) = (x * size * hf, y * size * hf);
-                (centre.0 + x * c - y * s, centre.1 + x * s + y * c)
-            })
-            .collect();
-        let mut i = grade::fill(&line, w, h);
-        effects::spread_alpha(&mut i, f("Border") * hf);
-        i.map(|_, _, p| [p[3]; 4]);
-        if soft > 0.1 {
-            blur(&mut i, soft as f64 / 3.0);
-        }
-        return i;
-    }
     let half = ((f("Width") * hf / 2.0).max(1e-3), (f("Height") * hf / 2.0).max(1e-3));
-    let round = if n.kind == NodeKind::Rectangle { f("Corner Radius") * half.0.min(half.1) } else { 0.0 };
     let ellipse = n.kind == NodeKind::Ellipse;
-    Image::from_fn(w, h, |x, y| {
-        let (dx, dy) = (x as f32 + 0.5 - centre.0, y as f32 + 0.5 - centre.1);
-        let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
-        let d = if ellipse {
-            let k0 = (u / half.0).hypot(v / half.1);
-            let k1 = (u / (half.0 * half.0)).hypot(v / (half.1 * half.1));
-            if k1 < 1e-9 { -half.0.min(half.1) } else { k0 * (k0 - 1.0) / k1 }
-        } else {
-            let (qx, qy) = (u.abs() - half.0 + round, v.abs() - half.1 + round);
-            qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - round
-        };
-        [if soft > 1.0 { smooth(0.0, 1.0, 0.5 - d / soft) } else { (0.5 - d).clamp(0.0, 1.0) }; 4]
+    let round = if ellipse { 0.0 } else { f("Corner Radius") * half.0.min(half.1) };
+    let j = Joining::of(n, frame, before.is_some());
+    let params = [centre.0, centre.1, half.0, half.1, s, c, soft, round, j.level, j.invert as u8 as f32, j.how as f32, ellipse as u8 as f32];
+    let inputs: Vec<&Pic> = before.into_iter().collect();
+    e.node("shape", &inputs, &params, (w, h), |i| {
+        let own = Image::from_fn(w, h, |x, y| {
+            let (dx, dy) = (x as f32 + 0.5 - centre.0, y as f32 + 0.5 - centre.1);
+            let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
+            let d = if ellipse {
+                let k0 = (u / half.0).hypot(v / half.1);
+                let k1 = (u / (half.0 * half.0)).hypot(v / (half.1 * half.1));
+                if k1 < 1e-9 { -half.0.min(half.1) } else { k0 * (k0 - 1.0) / k1 }
+            } else {
+                let (qx, qy) = (u.abs() - half.0 + round, v.abs() - half.1 + round);
+                qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - round
+            };
+            [if soft > 1.0 { smooth(0.0, 1.0, 0.5 - d / soft) } else { (0.5 - d).clamp(0.0, 1.0) }; 4]
+        });
+        joined(own, i.first().map(|b| &**b), &j)
     })
 }
 
-fn combined(mut own: Image, before: Option<&Image>, n: &CompNode, frame: i64) -> Image {
-    let (level, invert) = (n.get("Level", frame) as f32, n.get("Invert", frame) > 0.5);
-    let how = n.get("Combine", frame).round() as i32;
+fn joined(mut own: Image, before: Option<&Image>, j: &Joining) -> Image {
     let w = own.w;
     own.map(|x, y, p| {
-        let k = if invert { 1.0 - p[3] } else { p[3] } * level;
+        let k = if j.invert { 1.0 - p[3] } else { p[3] } * j.level;
         let Some(b) = before else { return [k; 4] };
         let b = b.px[y * w + x][3].clamp(0.0, 1.0);
-        [match how {
+        [match j.how {
             0 => b + k - b * k,
             1 => b * (1.0 - k),
             2 => b * k,
@@ -1624,6 +1666,59 @@ mod tests {
         set(&mut c, t, "Operation", 1.0);
         let i = b.grey(&c, 1);
         assert!(i.at(150, 45)[3] < 0.01 && i.at(100, 45)[3] > 0.99);
+    }
+
+    #[test]
+    fn the_graphics_card_builds_the_same_picture() {
+        let Ok(g) = crate::gpu::Gpu::new(true, false) else {
+            eprintln!("NOT TESTED: no graphics card");
+            return;
+        };
+        let (mut a, mut b) = (Bench::new(), Bench::new());
+        b.r.engine = Arc::new(Engine::with(g));
+        let mut check = |what: &str, c: &Comp| {
+            for f in [0, 9] {
+                let (x, y) = (a.grey(c, f), b.grey(c, f));
+                let off: f32 = x.px.iter().flatten().zip(y.px.iter().flatten()).map(|(a, b)| (a - b).abs()).sum::<f32>() / x.px.len() as f32 / 4.0;
+                assert!(off < 0.0015, "{what} at {f}: {off}");
+            }
+        };
+        // A picture with something in it, limited by two masks.
+        let mut base = Comp::for_clip(true);
+        let first = base.nodes[0].id;
+        let noise = base.add(NodeKind::Clouds, 0.0, 0.0);
+        set(&mut base, noise, "Alpha from Noise", 1.0);
+        let merge = base.add_after(first, NodeKind::Merge);
+        base.connect(noise, merge, 1).unwrap();
+        for op in 0..5 {
+            set(&mut base, merge, "Operator", op as f64);
+            check(&format!("operator {op}"), &base);
+        }
+        set(&mut base, merge, "Operator", 0.0);
+        for (k, sets) in [
+            (NodeKind::Corrector, vec![("Gain", 1.3), ("Lift", 0.1), ("Gamma", 0.8), ("Contrast", 1.2), ("Saturation", 1.5), ("Hue", 70.0), ("Tint", 0.4), ("Tint Strength", 0.5)]),
+            (NodeKind::Brightness, vec![("Brightness", 0.1), ("Contrast", 1.4), ("Gamma", 1.7), ("Alpha", 0.6)]),
+            (NodeKind::Fx(EffectKind::GaussianBlur), vec![("Radius", 40.0)]),
+            (NodeKind::Transform, vec![("Size", 0.7), ("Angle", 20.0)]),
+        ] {
+            let mut c = base.clone();
+            let n = c.add_after(merge, k);
+            sets.iter().for_each(|(l, v)| set(&mut c, n, l, *v));
+            check(&format!("{k:?}"), &c);
+            let one = c.add_after(n, NodeKind::Ellipse);
+            set(&mut c, one, "Soft Edge", 0.3);
+            set(&mut c, one, "Angle", 30.0);
+            check(&format!("{k:?} in an ellipse"), &c);
+            let two = c.add(NodeKind::Rectangle, 0.0, 0.0);
+            c.connect(two, one, 0).unwrap();
+            for (l, v) in [("Corner Radius", 0.5), ("Level", 0.8), ("Invert", 1.0)] {
+                set(&mut c, two, l, v);
+            }
+            for how in 0..4 {
+                set(&mut c, one, "Combine", how as f64);
+                check(&format!("{k:?} joined {how}"), &c);
+            }
+        }
     }
 
     #[test]

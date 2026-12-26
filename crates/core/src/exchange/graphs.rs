@@ -200,7 +200,7 @@ fn settings(x: &mut CompNode, id: &str, n: &Value, f: &Frame) {
             if let Some(b) = s["blendMode"].as_str().and_then(|m| BlendMode::ALL.iter().position(|b| super::kinoklip::plain(b.label()) == super::kinoklip::plain(m))) {
                 x.values[0] = Anim::new(b as f64);
             }
-            choose(x, "Operator", &["over", "in", "held_out", "atop", "xor"], &s["operation"]);
+            choose(x, "Operator", &["over", "in", "heldOut", "atop", "xor"], &s["operation"]);
         }
         NodeKind::Dissolve => put(x, "Mix", v("mix").or(Some(Anim::new(0.0)))),
         NodeKind::Transform => {
@@ -211,8 +211,8 @@ fn settings(x: &mut CompNode, id: &str, n: &Value, f: &Frame) {
             put(x, "Angle", back("angle"));
             flag(x, "Flip Horizontally", &s["flipH"]);
             flag(x, "Flip Vertically", &s["flipV"]);
-            flag(x, "Motion Blur", &s["motionBlur"]);
-            put(x, "Shutter", v("shutterAngle"));
+            flag(x, "Motion Blur", &s["ccMotionBlur"]);
+            put(x, "Shutter", v("ccMbShutter"));
             choose(x, "Edges", &["canvas", "wrap", "mirror", "duplicate"], &s["edges"]);
         }
         NodeKind::Crop => {

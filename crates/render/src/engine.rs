@@ -169,10 +169,23 @@ impl Engine {
 
     /// `b` where a mask is, `a` elsewhere.
     pub fn through(&self, a: Pic, b: &Pic, mask: &Pic) -> Pic {
-        let (mut i, b, m) = (self.take(a), self.cpu(b), self.cpu(mask));
-        let w = i.w;
-        i.map(|x, y, p| mix_px(p, b.px[y * w + x], m.px[y * w + x][3].clamp(0.0, 1.0)));
-        i.into()
+        let size = a.size();
+        self.node("through", &[&a, b, mask], &[], size, |i| {
+            let mut out = (*i[0]).clone();
+            let w = out.w;
+            out.map(|x, y, p| mix_px(p, i[1].px[y * w + x], i[2].px[y * w + x][3].clamp(0.0, 1.0)));
+            out
+        })
+    }
+
+    /// A step of a node: a kernel on the card, or `cpu`, which does the same.
+    pub fn node(&self, name: &'static str, inputs: &[&Pic], params: &[f32], size: (usize, usize), cpu: impl FnOnce(&[Arc<Image>]) -> Image) -> Pic {
+        if let Some(g) = self.card(size.0, size.1).filter(|_| inputs.is_empty() || self.both(inputs).is_some()) {
+            let t: Vec<Tex> = inputs.iter().map(|p| Self::up(g, p)).collect();
+            return Pic::Gpu(g.node(name, &t.iter().collect::<Vec<_>>(), params, size));
+        }
+        let i: Vec<Arc<Image>> = inputs.iter().map(|p| self.cpu(p)).collect();
+        cpu(&i).into()
     }
 
     pub fn blur(&self, p: Pic, sx: f64, sy: f64) -> Pic {

@@ -1126,3 +1126,67 @@ fn e_generate(p: vec2<f32>) -> vec4<f32> {
     }
   }
 }
+
+// ---- nodes of the Compositing page --------------------------------------------------------
+
+// B where the mask C is, A elsewhere.
+fn e_through(p: vec2<f32>) -> vec4<f32> { return mix(here(A, p), here(B, p), clamp(here(C, p).a, 0.0, 1.0)); }
+
+// Operators of the Merge node: 1 in, 2 held out, 3 atop, 4 either one.
+fn e_operate(p: vec2<f32>) -> vec4<f32> {
+  let d = here(A, p);
+  let s = here(B, p);
+  let how = i32(P[0]);
+  let ks = select(1.0 - d.a, d.a, how == 1 || how == 3);
+  let kd = select(0.0, 1.0 - s.a, how >= 3);
+  return s * ks + d * kd;
+}
+
+// A round (P[11] = 1) or cornered mask, joined to the one before it (P[10] < 0: there is none).
+fn e_shape(p: vec2<f32>) -> vec4<f32> {
+  let q = p - vec2(P[0], P[1]);
+  let u = vec2(q.x * P[5] + q.y * P[4], -q.x * P[4] + q.y * P[5]);
+  let h = vec2(P[2], P[3]);
+  var d = 0.0;
+  if (P[11] > 0.5) {
+    let k0 = length(u / h);
+    let k1 = length(u / (h * h));
+    d = select(k0 * (k0 - 1.0) / max(k1, 1e-9), -min(h.x, h.y), k1 < 1e-9);
+  } else {
+    let r = P[7];
+    let e = abs(u) - h + r;
+    d = length(max(e, vec2(0.0))) + min(max(e.x, e.y), 0.0) - r;
+  }
+  var k = clamp(0.5 - d, 0.0, 1.0);
+  if (P[6] > 1.0) { k = ease(0.0, 1.0, 0.5 - d / P[6]); }
+  if (P[9] > 0.5) { k = 1.0 - k; }
+  k *= P[8];
+  let how = i32(P[10]);
+  if (how < 0) { return vec4(k); }
+  let b = clamp(here(A, p).a, 0.0, 1.0);
+  if (how == 0) { return vec4(b + k - b * k); }
+  if (how == 1) { return vec4(b * (1.0 - k)); }
+  if (how == 2) { return vec4(b * k); }
+  return vec4(k);
+}
+
+// The Color Corrector: gain, lift, gamma, contrast, saturation, a turn of the hue, a tint.
+fn e_correct(p: vec2<f32>) -> vec4<f32> {
+  let a = here(A, p);
+  if (a.a <= 1e-5) { return a; }
+  let i = straight(a);
+  var c = max(i * P[0] + P[1] * (1.0 - i), vec3(0.0));
+  c = (pow(c, vec3(P[2])) - 0.5) * P[3] + 0.5;
+  c = vec3(dot(vec3(P[5], P[6], P[7]), c), dot(vec3(P[8], P[9], P[10]), c), dot(vec3(P[11], P[12], P[13]), c));
+  let y = luma(c);
+  c = (y + (c - y) * P[4]) * vec3(P[14], P[15], P[16]);
+  return vec4(c * a.a, a.a);
+}
+
+// Brightness, contrast, gamma and alpha.
+fn e_light(p: vec2<f32>) -> vec4<f32> {
+  let a = here(A, p);
+  let c = pow(max((straight(a) - 0.5) * P[1] + 0.5 + P[0], vec3(0.0)), vec3(P[2]));
+  let k = a.a * P[3];
+  return vec4(c * k, k);
+}
