@@ -253,7 +253,10 @@ impl Shot {
                 app.comp.picked.extend(node(app, &self.node));
                 app.comp.shown = node(app, &self.show);
             }
-            12 => self.commands.iter().for_each(|c| app.run(c)),
+            12 => self.commands.iter().for_each(|c| match c.as_str() {
+                "curves" => app.keyframes.curves = true,
+                c => app.run(c),
+            }),
             // Pictures, waveforms and thumbnails are ready by then.
             140 => {
                 let out = self.out.clone();

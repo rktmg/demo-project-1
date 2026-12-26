@@ -29,9 +29,21 @@ fn main() {
         t.set_transition(b[0], Edge::Start, TransitionKind::CrossDissolve, 24)?;
         t.set_transition(c[0], Edge::Start, TransitionKind::WipeLeft, 16)?;
         let x = t.clip_mut(pip[0]).unwrap();
+        x.name = "Small Picture".into();
         for (id, v) in [(ParamId::ZoomX, 0.35), (ParamId::ZoomY, 0.35), (ParamId::PosX, 560.0), (ParamId::PosY, -300.0)] {
             x.params.set(id, 0, v);
         }
+        // It grows in and drifts away.
+        let ease = |list: &[(i64, f64)]| {
+            let mut a = Anim::new(0.0);
+            a.keys = list.iter().map(|k| Key { frame: k.0, value: k.1, interp: Interp::EaseInOut }).collect();
+            a
+        };
+        for id in [ParamId::ZoomX, ParamId::ZoomY] {
+            x.params.put(id, ease(&[(0, 0.2), (24, 0.35), (70, 0.35), (88, 0.28)]));
+        }
+        x.params.put(ParamId::PosX, ease(&[(0, 700.0), (30, 560.0), (88, 480.0)]));
+        x.params.put(ParamId::Rotation, ease(&[(0, -12.0), (30, 0.0)]));
         x.effects.push(Effect::new(EffectKind::Vignette));
         let x = t.clip_mut(music[0]).unwrap();
         (x.fade_in, x.fade_out) = (24, 72);

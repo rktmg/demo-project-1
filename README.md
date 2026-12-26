@@ -48,9 +48,9 @@ yamaarcut export film.yacut film.mp4 --format h264 --quality high
 | Interface | English and Nepali, four looks, own shortcuts, Premiere-like, Final-Cut-like and Vim keys, command palette, edit index |
 | Safety | atomic saving with a backup, crash recovery, relinking of moved media, proxies |
 
-The macOS and Windows code compiles, but the program has not been run there, nor on a real graphics card: so far it was
-run on Linux with a software graphics driver. `.github/workflows/build.yml` builds and tests all three once the
-repository is on GitHub.
+Where it was tried: on Linux with a software graphics driver, and the Windows program under Wine (window and export).
+The macOS code compiles but has never run. No real graphics card, loudspeaker or microphone was at hand.
+`.github/workflows/build.yml` builds and tests all three systems once the repository is on GitHub.
 
 ## What is not there
 
