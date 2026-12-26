@@ -10,6 +10,8 @@ yc-media.workspace = true
 rayon.workspace = true
 parking_lot.workspace = true
 cosmic-text = "0.19"
+bytemuck = "1.25"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12", "gles"] }
 
 [dev-dependencies]
 serde_json.workspace = true

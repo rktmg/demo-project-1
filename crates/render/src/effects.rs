@@ -112,17 +112,21 @@ pub fn corner_pin(img: &Image, q: [(f32, f32); 4]) -> Image {
     })
 }
 
+/// How far to blur an alpha, and the level and half-width of the new edge in it. A blurred alpha
+/// crosses one half at the old edge; another level moves the edge.
+pub fn spread_of(by: f32) -> (f64, f32, f32) {
+    let sigma = by.abs() as f64 * 0.8 + 0.3;
+    (sigma, if by > 0.0 { 0.12 } else { 0.88 }, 0.35 / (sigma as f32 + 0.5))
+}
+
 /// Grows (positive) or shrinks the alpha by some pixels.
 pub fn spread_alpha(img: &mut Image, by: f32) {
     if by.abs() < 0.05 {
         return;
     }
-    // A blurred alpha crosses one half at the old edge; another threshold moves the edge.
-    let sigma = by.abs() as f64 * 0.8 + 0.3;
+    let (sigma, level, width) = spread_of(by);
     let mut soft = Image::from_fn(img.w, img.h, |x, y| [img.at(x, y)[3]; 4]);
     blur(&mut soft, sigma);
-    let level = if by > 0.0 { 0.12 } else { 0.88 };
-    let width = 0.35 / (sigma as f32 + 0.5);
     let w = img.w;
     img.map(|x, y, p| {
         let a = smooth(level - width, level + width, soft.px[y * w + x][3]);
@@ -423,13 +427,13 @@ pub fn apply(img: &Image, e: &Effect, m: &mut Moment) -> Image {
             let (k, col) = (v(1), on(2));
             let mut soft = Image::from_fn(w, h, |x, y| {
                 let p = img.at(x, y);
-                [1.0 - luma(straight(p)); 4]
+                [luma(straight(p)); 4]
             });
             blur(&mut soft, (v(0) * px) as f64);
             out.map(|x, y, p| {
                 let c = straight(p);
                 let l = luma(c);
-                let g = (l / (1.0 - soft.px[y * w + x][0]).max(0.02)).clamp(0.0, 1.0).powf(k);
+                let g = (l / soft.px[y * w + x][0].max(0.02)).clamp(0.0, 1.0).powf(k);
                 let o = if col { c.map(|v| (v / l.max(0.05) * 0.5 + 0.5).min(1.0) * g) } else { [g; 3] };
                 [o[0] * p[3], o[1] * p[3], o[2] * p[3], p[3]]
             });
@@ -864,6 +868,11 @@ impl SpaceTable {
             tone: (0..=n).map(|i| tone_map((i as f64 / n as f64).powi(4) * BRIGHTEST as f64, tone) as f32).collect(),
             neutral: s == Space::Rec709 && exposure == 0.0,
         }
+    }
+
+    /// The matrix, and both curves one after the other.
+    pub fn parts(&self) -> (&[[f32; 3]; 3], Vec<f32>) {
+        (&self.matrix, [&self.curve[..], &self.tone[..]].concat())
     }
 
     pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {

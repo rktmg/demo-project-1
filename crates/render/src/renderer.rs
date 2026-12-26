@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! From a timeline to a picture.
 
-use crate::effects::{self, Moment};
-use crate::engine::{Engine, Pic};
+use crate::engine::{Engine, Output, Pending, Pic};
 use crate::flow;
 use crate::grade::Program;
 use crate::image::*;
@@ -116,11 +115,17 @@ impl Renderer {
 
     /// The timeline's finished picture at a frame, on black.
     pub fn render(&mut self, p: &Project, t: &Timeline, frame: i64, w: usize, h: usize) -> Picture {
+        let data = self.start(p, t, frame, w, h);
+        Picture { w, h, data: self.engine.end(data) }
+    }
+
+    /// Begins a picture for the screen; `Engine::end` gives its bytes.
+    pub fn start(&mut self, p: &Project, t: &Timeline, frame: i64, w: usize, h: usize) -> Pending {
         if let Some(done) = self.plain(&Scene { p, t, w, h }, frame) {
-            return done;
+            return Pending::Ready(done);
         }
         let pic = self.finished(p, t, frame, w, h, true);
-        self.engine.picture(&pic)
+        self.engine.begin(&pic, Output::Eight)
     }
 
     /// The same in full depth. Without `burn` no subtitles are drawn.
@@ -152,7 +157,7 @@ impl Renderer {
     }
 
     /// The quick way for the most common case: one untouched picture that fills the frame.
-    fn plain(&mut self, s: &Scene, frame: i64) -> Option<Picture> {
+    fn plain(&mut self, s: &Scene, frame: i64) -> Option<Vec<u8>> {
         let t = s.t;
         if t.blanking > 0.0 || !t.grade.is_neutral() || self.has_captions(t, frame) {
             return None;
@@ -184,8 +189,7 @@ impl Renderer {
         if (f.w, f.h) != (s.w, s.h) {
             return None;
         }
-        let data = if f.deep { f.data.chunks_exact(2).map(|b| b[1]).collect() } else { f.data.clone() };
-        Some(Picture { w: f.w, h: f.h, data })
+        Some(if f.deep { f.data.chunks_exact(2).map(|b| b[1]).collect() } else { f.data.clone() })
     }
 
     fn has_captions(&self, t: &Timeline, frame: i64) -> bool {
@@ -289,7 +293,7 @@ impl Renderer {
             }
             let mut pic = top.pic;
             for e in clip.effects.iter().filter(|e| e.enabled) {
-                pic = engine.effect(pic, e, &mut Moment { frame: local, fps: s.t.fps.as_f64(), other: &mut |_| None });
+                pic = engine.effect(pic, e, local, s.t.fps.as_f64(), &mut |_| None);
             }
             pic = self.graded(clip, local, pic);
             return if mode == BlendMode::Normal { engine.lerp(dst, &pic, opacity) } else { engine.layer(dst, &pic, opacity, mode) };
@@ -311,7 +315,7 @@ impl Renderer {
         let clear = engine.solid(s.w, s.h, [0.0; 4]);
         let mut layer = engine.draw(clear, &src.pic, &place, 1.0, BlendMode::Normal);
         for e in outer {
-            layer = engine.effect(layer, e, &mut Moment { frame: local, fps: s.t.fps.as_f64(), other: &mut |_| None });
+            layer = engine.effect(layer, e, local, s.t.fps.as_f64(), &mut |_| None);
         }
         engine.layer(dst, &layer, opacity, mode)
     }
@@ -371,11 +375,8 @@ impl Renderer {
         let engine = self.engine.clone();
         for (i, e) in effects() {
             let fps = s.t.fps.as_f64();
-            let mut other = |d: i64| {
-                let there = self.worked(s, clip, local + d, i, true)?;
-                Some((*engine.cpu(&there.pic)).clone())
-            };
-            src.pic = engine.effect(src.pic, e, &mut Moment { frame: local, fps, other: &mut other });
+            let mut other = |d: i64| self.worked(s, clip, local + d, i, true).map(|o| o.pic);
+            src.pic = engine.effect(src.pic, e, local, fps, &mut other);
         }
         Some(src)
     }
@@ -425,7 +426,7 @@ impl Renderer {
                 })
             }
             ClipKind::Generator(g) => {
-                let mut img = effects::generate(g, s.w, s.h, local, s.t.fps.as_f64());
+                let mut pic = self.engine.generate(g, s.w, s.h, local, s.t.fps.as_f64());
                 if g.kind == GeneratorKind::Countdown {
                     let left = g.at(0, local) - (local as f64 / s.t.fps.as_f64()).floor();
                     let b = [4, 5, 6].map(|i| (g.at(i, local) * 255.0) as u8);
@@ -438,9 +439,9 @@ impl Renderer {
                     };
                     let digit = self.sprite(&t, s.w, s.h, s.scale() as f32, At { frame: 0, length: 1 });
                     let place = Placement::full(s.w, s.h).part(digit.x, digit.y, digit.img.w, digit.img.h);
-                    draw(&mut img, &digit.img, &place, 1.0, BlendMode::Normal);
+                    pic = self.engine.draw(pic, &Pic::Cpu(digit.img), &place, 1.0, BlendMode::Normal);
                 }
-                Some(Source { pic: img.into(), size: full, part: None })
+                Some(Source { pic, size: full, part: None })
             }
             ClipKind::Nested { timeline } => {
                 let t = s.p.timeline_by_id(*timeline)?;

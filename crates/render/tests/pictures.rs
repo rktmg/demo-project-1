@@ -27,8 +27,10 @@ fn make(name: &str, args: &[&str]) -> PathBuf {
     p
 }
 
+/// The processor, or with `YAMAARCUT_GPU=any` a graphics card, real or not.
 fn engine() -> Arc<Engine> {
-    Arc::new(Engine::default())
+    static ENGINE: std::sync::OnceLock<Arc<Engine>> = std::sync::OnceLock::new();
+    ENGINE.get_or_init(|| Arc::new(if std::env::var("YAMAARCUT_GPU").is_ok() { Engine::best(false) } else { Engine::processor() })).clone()
 }
 
 fn renderer() -> Renderer {

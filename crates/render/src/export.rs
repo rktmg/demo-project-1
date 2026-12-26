@@ -3,7 +3,7 @@
 //! place at the end: a cancelled or failed export leaves an older file alone.
 
 use crate::audio::Mixer;
-use crate::engine::Engine;
+use crate::engine::{Engine, Output};
 use crate::image::Picture;
 use crate::renderer::Renderer;
 use std::fmt;
@@ -520,30 +520,33 @@ pub fn export(
         });
         let mut renderer = Renderer::new(96 << 20, engine.clone()).originals_only();
         let burn = how == Subtitles::Burn;
+        let mut under_way = std::collections::VecDeque::new();
         for i in 0..total {
             cancelled = stop();
             if cancelled {
                 break;
             }
-            let data = if s.format.has_alpha() {
+            // A few pictures are on their way at any time.
+            let next = if s.format.has_alpha() {
                 let pic = renderer.with_alpha(project, t, first + i, w, h, burn);
-                engine.cpu(&pic).to_bytes16(true)
-            } else if deep {
+                engine.begin(&pic, Output::SixteenAlpha)
+            } else if deep || !burn {
                 let pic = renderer.finished(project, t, first + i, w, h, burn);
-                engine.cpu(&pic).to_bytes16(false)
-            } else if burn {
-                renderer.render(project, t, first + i, w, h).data
+                engine.begin(&pic, if deep { Output::Sixteen } else { Output::Eight })
             } else {
-                let pic = renderer.finished(project, t, first + i, w, h, false);
-                engine.picture(&pic).data
+                renderer.start(project, t, first + i, w, h)
             };
-            if tx.send(data).is_err() {
+            under_way.push_back(next);
+            let ready = if under_way.len() > 2 { under_way.pop_front() } else { None };
+            if ready.is_some_and(|r| tx.send(engine.end(r)).is_err()) {
                 break;
             }
             progress(Progress { done: i + 1, total });
         }
         if cancelled {
             let _ = child.kill();
+        } else {
+            under_way.into_iter().for_each(|r| drop(tx.send(engine.end(r))));
         }
         drop(tx);
         let _ = writer.join();

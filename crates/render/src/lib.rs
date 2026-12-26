@@ -7,6 +7,7 @@ mod effects;
 mod engine;
 mod export;
 pub mod flow;
+mod gpu;
 mod grade;
 mod image;
 mod lut;
@@ -16,7 +17,7 @@ mod text;
 mod transitions;
 
 pub use audio::{Levels, Mixer};
-pub use engine::{Engine, Pic};
+pub use engine::{Engine, Output, Pending, Pic};
 pub use export::{
     export, save_png, ExportError, ExportSettings, Format, FormatGroup, Progress, Quality, Subtitles,
 };
