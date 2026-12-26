@@ -6,13 +6,16 @@ mod audio_in;
 mod audio_out;
 mod cli;
 mod commands;
+mod exchange;
 mod jobs;
 mod lang;
+mod nested;
 mod player;
 mod sound;
 mod prefs;
 mod theme;
 mod ui;
+mod work;
 
 #[cfg(test)]
 mod tests;

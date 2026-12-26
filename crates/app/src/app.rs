@@ -111,6 +111,8 @@ pub enum After {
     New,
     Open(PathBuf),
     OpenDialog,
+    /// A project that was made from another program's file.
+    Take(Arc<Project>),
     Quit,
 }
 
@@ -124,6 +126,7 @@ pub enum Dialog {
     Recover(PathBuf),
     Shortcuts,
     Rename(Renaming, String),
+    Multicam { media: Vec<Id>, by: crate::nested::SyncBy },
 }
 
 /// What the rename dialog gives a name.
@@ -211,6 +214,17 @@ pub struct App {
     pub color: crate::ui::color::ColorState,
     pub sound: crate::sound::SoundState,
     pub keymap: crate::commands::Keymap,
+    /// The text field of the inspector gets the keyboard with the next picture.
+    pub focus_text: bool,
+    /// Timelines that were left to go inside a compound clip, and where the playhead was.
+    pub trail: Vec<(Id, i64)>,
+    /// The viewer shows all cameras of the multicam clip under the playhead.
+    pub multicam_view: bool,
+    pub cameras: Option<crate::ui::multicam::Cameras>,
+    /// Switching the camera takes its sound along.
+    pub multicam_sound: bool,
+    /// Which frames are ready, and when that was looked up.
+    ready: (Instant, Vec<(i64, i64)>),
     /// Full pictures of the stills grabbed in this session.
     pub references: HashMap<Id, Arc<yc_render::Picture>>,
     lut_lists: HashMap<PathBuf, (Instant, Vec<PathBuf>)>,
@@ -246,6 +260,7 @@ enum FileAnswer {
     Lut(PathBuf),
     LutFolder(PathBuf),
     SaveLut(PathBuf, Box<Grade>, i64),
+    Then(Box<dyn FnOnce(&mut App) + Send>),
     None,
 }
 
@@ -338,6 +353,12 @@ impl App {
             color: Default::default(),
             sound: Default::default(),
             keymap: Default::default(),
+            focus_text: false,
+            trail: Vec::new(),
+            multicam_view: false,
+            multicam_sound: false,
+            cameras: None,
+            ready: (Instant::now(), Vec::new()),
             references: HashMap::new(),
             lut_lists: HashMap::new(),
             renaming: None,
@@ -405,6 +426,15 @@ impl App {
 
     pub fn playhead(&self) -> i64 {
         self.player.frame()
+    }
+
+    /// Frames whose picture is ready, for the line under the ruler.
+    pub fn ready_ranges(&mut self, a: i64, b: i64) -> Vec<(i64, i64)> {
+        // Looking through the cache takes a moment, so it is done a few times a second.
+        if self.ready.0.elapsed() > Duration::from_millis(if self.player.is_playing() { 1500 } else { 300 }) {
+            self.ready = (Instant::now(), self.player.ready(a, b));
+        }
+        self.ready.1.clone()
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
@@ -596,7 +626,14 @@ impl App {
             After::New => self.set_document(Document::new(Project::new("Untitled"))),
             After::Open(p) => self.open(&p),
             After::OpenDialog => {
-                self.ask(|d| d.add_filter("Project", &[PROJECT_EXT]).pick_file().map(FileAnswer::Open))
+                self.ask(|d| {
+                    d.add_filter("Projects", &[PROJECT_EXT, "kkproj", "kinoklip"]).pick_file().map(FileAnswer::Open)
+                })
+            }
+            After::Take(p) => {
+                let mut d = Document::new((*p).clone());
+                d.mark_unsaved();
+                self.set_document(d);
             }
             After::Quit => {
                 self.drop_recovery();
@@ -607,6 +644,9 @@ impl App {
     }
 
     pub fn open(&mut self, path: &Path) {
+        if crate::exchange::is_foreign_project(path) {
+            return self.import_timeline(path.to_path_buf());
+        }
         match Document::load(path) {
             Ok(d) => {
                 self.set_document(d);
@@ -667,6 +707,15 @@ impl App {
 
     /// Opens a system dialog. macOS wants it on the main thread; elsewhere the window goes on
     /// living beside it.
+    /// Asks for a file beside the window, then goes on with it.
+    pub fn ask_path(
+        &mut self,
+        f: impl FnOnce(rfd::FileDialog) -> Option<PathBuf> + Send + 'static,
+        then: impl FnOnce(&mut App, PathBuf) + Send + 'static,
+    ) {
+        self.ask(move |d| f(d).map(|p| FileAnswer::Then(Box::new(move |a: &mut App| then(a, p)))));
+    }
+
     fn ask(&mut self, f: impl FnOnce(rfd::FileDialog) -> Option<FileAnswer> + Send + 'static) {
         if self.choosing {
             return;
@@ -735,9 +784,17 @@ impl App {
     pub fn import(&mut self, paths: Vec<PathBuf>) {
         let mut files = Vec::new();
         for p in paths {
-            if p.extension().is_some_and(|e| e == PROJECT_EXT) {
+            if p.extension().is_some_and(|e| e == PROJECT_EXT) || crate::exchange::is_foreign_project(&p) {
                 self.guarded(After::Open(p));
                 return;
+            }
+            if crate::exchange::is_timeline(&p) {
+                self.import_timeline(p);
+                continue;
+            }
+            if crate::exchange::is_subtitles(&p) {
+                self.import_subtitles(&p);
+                continue;
             }
             if p.is_dir() {
                 let mut inside: Vec<_> =
@@ -792,6 +849,7 @@ impl App {
                         ctx.request_repaint();
                     });
                 }
+                FileAnswer::Then(f) => f(self),
                 FileAnswer::None => {}
             }
         }
@@ -1637,7 +1695,8 @@ impl App {
         self.after_switch();
     }
 
-    fn after_switch(&mut self) {
+    pub fn after_switch(&mut self) {
+        self.trail.clear();
         self.pause_all();
         self.pick = Pick::None;
         self.sync();

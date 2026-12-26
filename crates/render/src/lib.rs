@@ -3,6 +3,7 @@
 //! viewer and the export.
 
 mod audio;
+pub mod compose;
 pub mod dsp;
 mod effects;
 mod engine;
@@ -15,6 +16,7 @@ mod loudness;
 mod lut;
 mod renderer;
 mod scopes;
+pub mod space;
 mod stretch;
 mod text;
 mod transitions;

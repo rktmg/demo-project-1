@@ -210,6 +210,9 @@ pub struct Similar {
     pub dy: f32,
 }
 
+/// A point and where it went.
+type Pair = ((f32, f32), (f32, f32));
+
 impl Similar {
     pub const SAME: Self = Self { a: 1.0, b: 0.0, dx: 0.0, dy: 0.0 };
 
@@ -224,12 +227,12 @@ impl Similar {
     }
 
     /// The best one for pairs of points, by least squares.
-    fn best(pairs: &[((f32, f32), (f32, f32))]) -> Option<Self> {
+    fn best(pairs: &[Pair]) -> Option<Self> {
         let n = pairs.len() as f32;
         if pairs.is_empty() {
             return None;
         }
-        let mean = |f: &dyn Fn(&((f32, f32), (f32, f32))) -> f32| pairs.iter().map(f).sum::<f32>() / n;
+        let mean = |f: &dyn Fn(&Pair) -> f32| pairs.iter().map(f).sum::<f32>() / n;
         let (px, py, qx, qy) = (mean(&|p| p.0 .0), mean(&|p| p.0 .1), mean(&|p| p.1 .0), mean(&|p| p.1 .1));
         let (mut s, mut c, mut k) = (0.0, 0.0, 0.0);
         for (p, q) in pairs {
@@ -244,11 +247,11 @@ impl Similar {
 
     /// The same, but points that move differently from most are left out. Also tells the share
     /// of points that agree.
-    pub fn fit(pairs: &[((f32, f32), (f32, f32))], tolerance: f32) -> Option<(Self, f32)> {
+    pub fn fit(pairs: &[Pair], tolerance: f32) -> Option<(Self, f32)> {
         if pairs.len() < 2 {
             return Self::best(pairs).map(|s| (s, 1.0));
         }
-        let near = |s: &Self| -> Vec<((f32, f32), (f32, f32))> {
+        let near = |s: &Self| -> Vec<Pair> {
             pairs
                 .iter()
                 .filter(|(p, q)| {
@@ -258,7 +261,7 @@ impl Similar {
                 .copied()
                 .collect()
         };
-        let mut best: Vec<((f32, f32), (f32, f32))> = Vec::new();
+        let mut best: Vec<Pair> = Vec::new();
         let mut seed = 12345u32;
         for _ in 0..80 {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -276,7 +279,7 @@ impl Similar {
         }
         if best.len() < 2 {
             // Fall back to a plain shift by the median.
-            let mid = |f: &dyn Fn(&((f32, f32), (f32, f32))) -> f32| {
+            let mid = |f: &dyn Fn(&Pair) -> f32| {
                 let mut v: Vec<f32> = pairs.iter().map(f).collect();
                 v.sort_by(f32::total_cmp);
                 v[v.len() / 2]

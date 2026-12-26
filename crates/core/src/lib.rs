@@ -13,6 +13,7 @@ pub mod edit;
 pub mod effects;
 pub mod eval;
 pub mod exchange;
+pub mod expr;
 pub mod grade;
 pub mod model;
 pub mod nest;

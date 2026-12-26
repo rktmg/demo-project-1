@@ -2,10 +2,12 @@
 pub mod color;
 pub mod deliver;
 pub mod dialogs;
+pub mod extras;
 pub mod gallery;
 pub mod inspector;
 pub mod keys;
 pub mod mixer;
+pub mod multicam;
 pub mod nodes;
 pub mod pool;
 pub mod rack;

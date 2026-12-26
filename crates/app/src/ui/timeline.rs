@@ -207,6 +207,15 @@ fn toolbar(app: &mut App, ui: &mut Ui) {
             if icon_button(ui, Icon::Marker, false, "Marker (M)").clicked() {
                 app.toggle_marker();
             }
+            if !app.trail.is_empty() {
+                ui.separator();
+                let p = app.doc.project().clone();
+                let names: Vec<String> = app.trail.iter().filter_map(|t| p.timeline_by_id(t.0)).map(|t| t.name.clone()).collect();
+                if ui.button(format!("‹ {}", names.join(" › "))).on_hover_text(tr("Back to the Timeline Above")).clicked() {
+                    app.leave_nested();
+                }
+                ui.label(egui::RichText::new(format!("› {}", p.timeline().name)).color(th().bright));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, Icon::Plus, false, "Zoom in (Ctrl+=)").clicked() {
                     app.zoom_by(1.5, None);

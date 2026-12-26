@@ -36,6 +36,7 @@ fn switched(app: &App, id: &str) -> Option<bool> {
         "snapping" => app.snapping,
         "linked" => app.linked,
         "loop" => app.looping,
+        "multicam-view" => app.multicam_view,
         _ => return None,
     })
 }
@@ -46,19 +47,23 @@ pub fn entries(app: &mut App, ui: &mut Ui, ids: &[&str]) {
     }
 }
 
-const FILE: &[&str] = &["new", "open", "save", "save-as", "-", "import", "save-frame", "-", "project-settings"];
+const FILE: &[&str] = &[
+    "new", "open", "save", "save-as", "-", "import", "import-timeline", "import-subtitles", "-", "export-timeline", "export-subtitles",
+    "save-frame", "-", "project-settings",
+];
 const EDIT: &[&str] = &[
     "undo", "redo", "-", "cut", "copy", "paste", "paste-insert", "paste-attributes", "-", "delete", "ripple-delete", "delete-gaps",
     "-", "select-all", "select-none", "select-forward", "select-backward",
 ];
 const TIMELINE: &[&str] = &[
     "insert", "overwrite", "replace", "place-on-top", "append", "-", "add-video-track", "add-audio-track", "add-subtitle-track",
-    "delete-empty-tracks", "-", "new-timeline", "duplicate-timeline", "delete-timeline",
+    "delete-empty-tracks", "-", "caption", "split-caption", "record", "-", "leave-nested", "multicam", "multicam-view", "-", "new-timeline", "duplicate-timeline", "delete-timeline",
 ];
 const MARK: &[&str] = &["mark-in", "mark-out", "mark-clip", "clear-marks", "-", "marker", "edit-marker", "next-marker", "previous-marker"];
 const VIEW: &[&str] = &["snapping", "linked", "loop", "-", "zoom-in", "zoom-out", "zoom-fit"];
 const CLIP: &[&str] = &[
-    "split", "join", "-", "trim-start", "trim-end", "ripple-start", "ripple-end", "-", "speed", "transition", "enable", "link",
+    "split", "join", "-", "trim-start", "trim-end", "ripple-start", "ripple-end", "-", "speed", "freeze", "transition", "enable", "link", "-",
+    "compound", "decompose", "open-nested", "-", "sync-sound", "find-cuts", "stabilize",
 ];
 
 pub fn menu_bar(app: &mut App, ui: &mut Ui) {

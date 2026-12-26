@@ -316,7 +316,7 @@ impl Fx for Limit {
         }
         let (push, top, release) = (gain(v[0]), gain(v[1]), slope(v[2]));
         // Reaches the needed gain by the time the peak comes out.
-        let attack = slope(5.0 / 5.0);
+        let attack = slope(1.0);
         for s in buf.chunks_exact_mut(2) {
             let x = [s[0] * push, s[1] * push];
             let peak = x[0].abs().max(x[1].abs());
@@ -789,7 +789,7 @@ impl Fx for Drive {
                 if v[0] as i32 == 3 {
                     // Fewer steps in level and time.
                     let every = 1 + (v[1] / 6.0) as u32;
-                    if self.n % every == 0 {
+                    if self.n.is_multiple_of(every) {
                         let steps = 2f32.powf((14.0 - v[1] / 4.0).max(2.0));
                         self.crush[ch] = (dry * steps).round() / steps;
                     }
@@ -925,7 +925,7 @@ mod tests {
             (x[2000], x[2001]) = (0.5, 0.5);
             let late = make(k).latency();
             assert_eq!(late, latency(&AudioFx::new(k)), "{k:?}");
-            let o = run(k, if k == AudioFxKind::NoiseReduction { &[(0, 0.0)] } else { &[(0, 0.0)] }, &x);
+            let o = run(k, &[(0, 0.0)], &x);
             let at = o.iter().step_by(2).enumerate().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap().0;
             assert_eq!(at, 1000 + late, "{k:?}");
         }

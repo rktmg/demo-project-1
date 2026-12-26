@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! From a timeline to a picture.
 
+use crate::compose;
 use crate::engine::{Engine, Output, Pending, Pic};
 use crate::flow;
 use crate::grade::Program;
@@ -20,6 +21,8 @@ pub struct Renderer {
     pub(crate) frames: FramePool,
     pub(crate) text: Option<TextEngine>,
     pub(crate) engine: Arc<Engine>,
+    /// Results of nodes.
+    pub(crate) kept: compose::Kept,
     depth: usize,
 }
 
@@ -92,7 +95,7 @@ fn reaches_out(k: EffectKind) -> bool {
 impl Renderer {
     /// `memory` bounds the decoded frames that are kept.
     pub fn new(memory: usize, engine: Arc<Engine>) -> Self {
-        Self { frames: FramePool::new(8, memory), text: None, engine, depth: 0 }
+        Self { frames: FramePool::new(8, memory), text: None, engine, kept: Default::default(), depth: 0 }
     }
 
     /// Never shows proxies, as an export has to.
@@ -103,6 +106,7 @@ impl Renderer {
 
     pub fn forget_media(&mut self) {
         self.frames.forget_all();
+        self.kept.clear();
     }
 
     pub fn engine(&self) -> &Arc<Engine> {
@@ -364,7 +368,7 @@ impl Renderer {
         let whole = whole || graph.is_some() || effects().next().is_some();
         let mut src = match (&clip.kind, graph) {
             (ClipKind::Composition, Some(_)) => {
-                Source { pic: self.engine.solid(1, 1, [0.0; 4]), size: (s.w as f64, s.h as f64), part: None }
+                Source { pic: self.engine.solid(s.w, s.h, [0.0; 4]), size: (s.w as f64, s.h as f64), part: None }
             }
             _ => self.source(s, clip, local, whole)?,
         };
@@ -521,9 +525,5 @@ impl Renderer {
         let mut key = if node.has_key() { node.key(&i) } else { Image::new(i.w, i.h, [1.0; 4]) };
         key.map(|_, _, p| [p[3], p[3], p[3], 1.0]);
         Some(key.to_picture())
-    }
-
-    pub(crate) fn comp(&mut self, _s: &Scene, _clip: &Clip, _c: &Comp, _local: i64, input: Option<Pic>) -> Pic {
-        input.unwrap_or_else(|| self.engine.solid(1, 1, [0.0; 4]))
     }
 }

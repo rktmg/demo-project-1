@@ -199,7 +199,8 @@ impl Gpu {
             label: Some("kernels"),
             source: wgpu::ShaderSource::Wgsl(source(precise).into()),
         });
-        for m in wait(module.get_compilation_info()).messages.iter().filter(|m| m.message_type == wgpu::CompilationMessageType::Error) {
+        let notes = wait(module.get_compilation_info()).messages;
+        if let Some(m) = notes.iter().find(|m| m.message_type == wgpu::CompilationMessageType::Error) {
             return Err(format!("Kernels: {} {:?}", m.message, m.location));
         }
         let nothing = device.create_buffer(&wgpu::BufferDescriptor {

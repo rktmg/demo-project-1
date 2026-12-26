@@ -258,6 +258,33 @@ pub fn show(app: &mut App, ctx: &Context) {
                     }
                 });
             }
+            Dialog::Multicam { media, by } => {
+                ui.heading(tr("New Multicam Clip"));
+                ui.add_space(6.0);
+                let p = app.doc.project().clone();
+                for (i, m) in media.iter().enumerate() {
+                    let name = p.media_item(*m).map_or("", |m| m.name.as_str());
+                    ui.label(format!("{} {}: {name}", tr("Angle"), i + 1));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(tr("Line up by"));
+                    for b in crate::nested::SyncBy::ALL {
+                        ui.selectable_value(by, b, tr(b.label()));
+                    }
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr("The clip is put at the end of the timeline. Click a camera in the viewer to cut to it while playing.")).color(th().dim).small());
+                buttons(ui, |ui| {
+                    if main_button(ui, tr("Create")) || enter {
+                        app.make_multicam(media.clone(), *by);
+                        keep = false;
+                    }
+                    if ui.button(tr("Cancel")).clicked() {
+                        keep = false;
+                    }
+                });
+            }
             Dialog::Shortcuts => {
                 ui.set_width(520.0);
                 ui.heading(tr("Keyboard Shortcuts"));

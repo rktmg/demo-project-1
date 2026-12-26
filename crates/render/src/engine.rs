@@ -167,6 +167,14 @@ impl Engine {
         a.into()
     }
 
+    /// `b` where a mask is, `a` elsewhere.
+    pub fn through(&self, a: Pic, b: &Pic, mask: &Pic) -> Pic {
+        let (mut i, b, m) = (self.take(a), self.cpu(b), self.cpu(mask));
+        let w = i.w;
+        i.map(|x, y, p| mix_px(p, b.px[y * w + x], m.px[y * w + x][3].clamp(0.0, 1.0)));
+        i.into()
+    }
+
     pub fn blur(&self, p: Pic, sx: f64, sy: f64) -> Pic {
         if sx < 0.05 && sy < 0.05 {
             return p;

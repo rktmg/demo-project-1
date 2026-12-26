@@ -277,7 +277,7 @@ impl Mixer {
         }
         let mut levels = Levels::default();
         self.timeline(p, t, way(0, t.id, 0), None, start, out, Some(&mut levels));
-        if self.clock % 256 == 0 {
+        if self.clock.is_multiple_of(256) {
             // What was not heard for some seconds is let go.
             let old = self.clock.saturating_sub(512);
             self.runs.retain(|_, r| r.used >= old);

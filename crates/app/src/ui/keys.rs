@@ -81,7 +81,15 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
             "cut", "copy", "paste", "paste-insert", "paste-attributes", "select-all", "select-none", "select-forward", "select-backward",
         ],
     ),
+    (
+        "Compound, Multicam and Subtitles",
+        &[
+            "compound", "decompose", "open-nested", "leave-nested", "multicam", "multicam-view", "angle-1", "angle-2", "angle-3", "angle-4",
+            "angle-5", "angle-6", "angle-7", "angle-8", "angle-9", "sync-sound", "find-cuts", "stabilize", "freeze", "caption",
+            "split-caption", "record",
+        ],
+    ),
     ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "zoom-in", "zoom-out", "zoom-fit"]),
     ("Color Page", &["node-serial", "node-parallel", "node-layer", "node-toggle", "node-delete", "bypass", "highlight", "grab-still"]),
-    ("Files", &["new", "open", "save", "save-as", "import", "project-settings", "new-timeline", "shortcuts", "quit"]),
+    ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "project-settings", "new-timeline", "shortcuts", "quit"]),
 ];

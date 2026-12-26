@@ -5,7 +5,7 @@ use super::widgets::*;
 use crate::app::*;
 use crate::lang::tr;
 use crate::theme::*;
-use eframe::egui::{self, Color32, RichText, Ui};
+use eframe::egui::{self, RichText, Ui};
 use std::sync::Arc;
 use yc_core::time::timecode;
 use yc_core::*;
@@ -206,6 +206,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let of = |k: TrackKind| -> Vec<Id> {
         ids.iter().copied().filter(|i| app.t().find(*i).is_some_and(|f| f.0.kind == k)).collect()
     };
+    if track.kind == TrackKind::Subtitle {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| super::extras::caption(app, ui, track, &clip));
+        });
+        return;
+    }
     let (video, audio) = (of(TrackKind::Video), of(TrackKind::Audio));
     let sound = audio.first().and_then(|i| app.t().clip(*i)).cloned();
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
@@ -254,6 +260,7 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     if let ClipKind::Title(t) = &clip.kind {
         title(app, ui, ids, t);
     }
+    super::extras::generator(app, ui, ids, clip);
     if let ClipKind::Solid(c) = clip.kind {
         section(ui, "Solid Color", |ui| {
             let mut c2 = c;
@@ -316,58 +323,22 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
         });
         param(app, ui, ids, clip, Opacity, "Opacity");
     });
+    if clip.kind != ClipKind::Adjustment {
+        super::extras::zoom_move(app, ui, ids, clip);
+    }
+    super::extras::speed(app, ui, clip, false);
+    super::extras::stabilize(app, ui, clip);
+    settle(app, ui);
 }
 
 fn title(app: &mut App, ui: &mut Ui, ids: &[Id], now: &Title) {
     let mut t = now.clone();
     section(ui, "Text", |ui| {
-        ui.add(egui::TextEdit::multiline(&mut t.text).desired_rows(3).desired_width(f32::INFINITY)).named("Title text");
-        let fonts = app.fonts.clone();
-        ui.horizontal(|ui| {
-            let shown = if t.font.is_empty() { "Default font" } else { t.font.as_str() }.to_string();
-            egui::ComboBox::from_id_salt("font").selected_text(shown).width(160.0).height(320.0).show_ui(ui, |ui| {
-                ui.selectable_value(&mut t.font, String::new(), "Default font");
-                for f in fonts.iter() {
-                    ui.selectable_value(&mut t.font, f.clone(), f);
-                }
-            }).response.named("Font");
-            ui.toggle_value(&mut t.bold, RichText::new("B").strong());
-            ui.toggle_value(&mut t.italic, RichText::new("I").italics());
-        });
-        let field = |ui: &mut Ui, label: &str, w: &mut dyn FnMut(&mut Ui)| {
-            ui.horizontal(|ui| {
-                name(ui, label);
-                w(ui);
-            });
-        };
-        let num = |ui: &mut Ui, label: &str, v: &mut f32, speed: f64, r: std::ops::RangeInclusive<f32>| {
-            ui.add_sized([90.0, 18.0], egui::DragValue::new(v).speed(speed).range(r)).named(label);
-        };
-        let pick = |ui: &mut Ui, label: &str, c: &mut [u8; 4]| {
-            let mut e = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-            if ui.color_edit_button_srgba(&mut e).named(label).changed() {
-                *c = e.to_srgba_unmultiplied();
-            }
-        };
-        field(ui, "Size", &mut |ui| num(ui, "Size", &mut t.size, 0.5, 4.0..=2000.0));
-        field(ui, "Color", &mut |ui| pick(ui, "Text color", &mut t.color));
-        field(ui, "Align", &mut |ui| {
-            for (a, n) in [(Align::Left, "Left"), (Align::Center, "Center"), (Align::Right, "Right")] {
-                ui.selectable_value(&mut t.align, a, n);
-            }
-        });
-        field(ui, "Position", &mut |ui| {
-            num(ui, "Position X of the text", &mut t.x, 0.002, -1.0..=2.0);
-            num(ui, "Position Y of the text", &mut t.y, 0.002, -1.0..=2.0);
-        });
-        field(ui, "Outline", &mut |ui| {
-            num(ui, "Outline", &mut t.outline, 0.1, 0.0..=60.0);
-            pick(ui, "Outline color", &mut t.outline_color);
-        });
-        field(ui, "Background", &mut |ui| pick(ui, "Background", &mut t.background));
-        field(ui, "Shadow", &mut |ui| {
-            ui.checkbox(&mut t.shadow, "On");
-        });
+        let r = ui.add(egui::TextEdit::multiline(&mut t.text).desired_rows(3).desired_width(f32::INFINITY)).named("Title text");
+        if std::mem::take(&mut app.focus_text) {
+            r.request_focus();
+        }
+        super::extras::title_fields(app, ui, &mut t, true);
     });
     if t != *now {
         // Typing and dragging are collected until the field is left or the mouse released.
@@ -376,16 +347,18 @@ fn title(app: &mut App, ui: &mut Ui, ids: &[Id], now: &Title) {
                 *x = t.clone();
             }
         });
-    } else if app.doc.in_gesture() && !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused() {
-        app.doc.commit();
     }
+    settle(app, ui);
 }
 
 fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     section(ui, "Audio", |ui| {
         param(app, ui, ids, clip, ParamId::Volume, "Volume");
         param(app, ui, ids, clip, ParamId::Pan, "Pan");
+        param(app, ui, ids, clip, ParamId::Pitch, "Pitch");
     });
+    super::extras::sound_effects(app, ui, clip);
+    super::extras::speed(app, ui, clip, true);
     section(ui, "Fades", |ui| {
         let fps = app.t().fps;
         let (mut a, mut b) = (clip.fade_in, clip.fade_out);
@@ -474,6 +447,22 @@ fn transition(app: &mut App, ui: &mut Ui, id: Id, edge: Edge) {
             ui.add_sized([90.0, 18.0], egui::DragValue::new(&mut len).range(2..=2000).suffix(" frames")).named("Length");
             ui.label("Length");
         });
+        if edge == Edge::Start && c.start > 0 {
+            if let Some(al) = super::extras::choice(ui, "Alignment", t.align, &Alignment::ALL, Alignment::label) {
+                let linked = app.linked;
+                app.edit("Transition Alignment", |t| t.trim_group(id, edge, linked).into_iter().try_for_each(|i| t.align_transition(i, al)));
+            }
+        }
+        if !t.kind.is_audio() {
+            if let Some(r) = super::extras::switch(ui, "Reverse", t.reverse) {
+                change(app, "Reverse Transition", &[id], false, |c| {
+                    let x = if edge == Edge::Start { &mut c.transition_in } else { &mut c.transition_out };
+                    if let Some(x) = x {
+                        x.reverse = r;
+                    }
+                });
+            }
+        }
         if (kind, len) != (t.kind, t.duration) {
             let linked = app.linked;
             app.doc.begin("Change Transition");

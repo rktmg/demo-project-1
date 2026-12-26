@@ -11,17 +11,22 @@ use yc_core::{Edge, Rational};
 
 /// Both viewers side by side; a narrow window shows the active one.
 pub fn pair(app: &mut App, ui: &mut Ui) {
-    if app.source.is_none() {
+    if !app.multicam_view {
+        app.cameras = None;
+    }
+    if app.source.is_none() && !app.multicam_view {
         return timeline(app, ui);
     }
     if ui.available_width() < 560.0 {
-        return if app.viewer == Viewer::Source { one(app, ui, Viewer::Source) } else { timeline(app, ui) };
+        return if app.viewer == Viewer::Source && app.source.is_some() { one(app, ui, Viewer::Source) } else { timeline(app, ui) };
     }
     let r = ui.available_rect_before_wrap();
     let mid = r.center().x.round();
     let left = Rect::from_min_max(r.min, pos2(mid - 1.0, r.max.y));
     let right = Rect::from_min_max(pos2(mid + 1.0, r.min.y), r.max);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| one(app, ui, Viewer::Source));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+        if app.multicam_view { super::multicam::show(app, ui) } else { one(app, ui, Viewer::Source) }
+    });
     ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| timeline(app, ui));
     ui.painter().vline(mid, r.y_range(), Stroke::new(2.0, th().line));
 }
@@ -211,6 +216,12 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
             super::windows::overlay(app, ui, r);
         }
         return;
+    }
+    if app.page == Page::Edit && !app.player.is_playing() {
+        if let Some((_, c)) = app.primary().filter(|c| c.1.zoom_move.is_some() && c.1.contains(app.player.frame())) {
+            super::extras::zoom_frames(app, ui, &c, r);
+            return;
+        }
     }
     transform_box(app, ui, r, k, &resp);
     if app.t().duration() == 0 {

@@ -188,7 +188,9 @@ fn solo_mute_and_sends_follow_the_desk() {
     let d = Desk::new();
     let dc = sound("dc", 4.0, |_| [0.2, 0.2]);
     let (mut p, m) = project(&[dc]);
-    (0..3).for_each(|i| drop(place(&mut p, m[0], (0, 90), i, 0)));
+    (0..3).for_each(|i| {
+        place(&mut p, m[0], (0, 90), i, 0);
+    });
     let t = p.timeline_mut();
     let (x, y) = (t.add_bus("X"), t.add_bus("Y"));
     t.audio[0].output = Some(x);

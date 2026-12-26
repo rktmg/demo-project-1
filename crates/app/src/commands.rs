@@ -42,6 +42,10 @@ fn sel(a: &App) -> bool {
     !a.selected().is_empty()
 }
 
+fn nested(a: &App) -> bool {
+    a.selected().iter().any(|i| a.t().clip(*i).is_some_and(|c| c.nested_id().is_some()))
+}
+
 fn board(a: &App) -> bool {
     !a.clipboard.clips.is_empty()
 }
@@ -112,6 +116,37 @@ pub static ALL: &[Command] = commands! {
     "new-timeline" "New Timeline" => |a| a.new_timeline();
     "duplicate-timeline" "Duplicate Timeline" => |a| a.duplicate_timeline();
     "delete-timeline" "Delete Timeline" [if |a| a.doc.project().timelines.len() > 1] => |a| a.delete_timeline();
+    "compound" "New Compound Clip" [if sel] => |a| a.make_compound();
+    "decompose" "Decompose in Place" [if nested] => |a| a.decompose();
+    "open-nested" "Open in Timeline" [if nested] => |a| a.open_selected();
+    "leave-nested" "Back to the Timeline Above" [if |a| !a.trail.is_empty()] => |a| a.leave_nested();
+    "multicam" "New Multicam Clip…" [if |a| a.pool_pick.len() > 1] => |a| a.multicam_dialog();
+    "multicam-view" "Show Cameras in the Viewer" => |a| a.multicam_view = !a.multicam_view;
+    "sync-sound" "Line Up by Sound" [if sel] => |a| a.sync_by_sound();
+    "find-cuts" "Find Cuts in the Clip" [if sel] => |a| a.find_cuts();
+    "stabilize" "Stabilize" [if sel] => |a| a.steady();
+    "freeze" "Freeze Frame" [if sel] => |a| a.freeze_frame();
+    "proxies" "Create Proxies" [if |a| !a.pool_pick.is_empty()] => |a| {
+        let ids = a.pool_pick.clone();
+        a.make_proxies(&ids);
+    };
+    // Subtitles and other programs
+    "caption" "Add Caption" => |a| a.add_caption();
+    "split-caption" "Split Caption at Playhead" => |a| a.split_caption();
+    "import-subtitles" "Import Subtitles…" => |a| a.import_subtitles_dialog();
+    "export-subtitles" "Export Subtitles…" [if |a| !a.t().subtitle.is_empty()] => |a| a.save_subtitles_dialog(0);
+    "import-timeline" "Import Timeline…" => |a| a.import_timeline_dialog();
+    "export-timeline" "Export Timeline…" => |a| a.export_timeline_dialog();
+    "record" "Record Voice-over" => |a| a.toggle_record();
+    "angle-1" "Cut to Angle 1" => |a| a.choose_angle(0, true);
+    "angle-2" "Cut to Angle 2" => |a| a.choose_angle(1, true);
+    "angle-3" "Cut to Angle 3" => |a| a.choose_angle(2, true);
+    "angle-4" "Cut to Angle 4" => |a| a.choose_angle(3, true);
+    "angle-5" "Cut to Angle 5" => |a| a.choose_angle(4, true);
+    "angle-6" "Cut to Angle 6" => |a| a.choose_angle(5, true);
+    "angle-7" "Cut to Angle 7" => |a| a.choose_angle(6, true);
+    "angle-8" "Cut to Angle 8" => |a| a.choose_angle(7, true);
+    "angle-9" "Cut to Angle 9" => |a| a.choose_angle(8, true);
     // Mark
     "mark-in" "Mark In" => |a| a.mark(Edge::Start);
     "mark-out" "Mark Out" => |a| a.mark(Edge::End);
@@ -238,6 +273,20 @@ const STANDARD: &[(&str, &str)] = &[
     ("place-on-top", "F12"),
     ("append", "Shift+F12"),
     ("new-timeline", "Ctrl+Shift+N"),
+    ("freeze", "Shift+R"),
+    ("caption", "Ctrl+Alt+C"),
+    ("split-caption", "Ctrl+Alt+\\"),
+    ("leave-nested", "Ctrl+Alt+Up"),
+    ("open-nested", "Ctrl+Alt+Down"),
+    ("angle-1", "1"),
+    ("angle-2", "2"),
+    ("angle-3", "3"),
+    ("angle-4", "4"),
+    ("angle-5", "5"),
+    ("angle-6", "6"),
+    ("angle-7", "7"),
+    ("angle-8", "8"),
+    ("angle-9", "9"),
     ("mark-in", "I"),
     ("mark-out", "O"),
     ("mark-clip", "X"),
@@ -336,6 +385,7 @@ const FINAL_CUT: &[(&str, &str)] = &[
     ("place-on-top", "Q"),
     ("append", "E"),
     ("replace", "Shift+R"),
+    ("freeze", "Alt+F"),
     ("extend-edit", "Shift+X"),
     ("enable", "V"),
     ("select-edit", ""),
