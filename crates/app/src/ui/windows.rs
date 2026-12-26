@@ -277,83 +277,125 @@ pub fn tracker(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
     }
 }
 
+/// Whether a point, in pixels, belongs to what is followed.
+type Area = Arc<dyn Fn(f32, f32) -> bool + Send + Sync>;
+
+/// A track to be made.
+pub struct Walk {
+    /// Frames there are, and the one it begins at.
+    pub length: i64,
+    pub start: i64,
+    /// 1 onwards, -1 backwards, 0 both ways.
+    pub direction: i64,
+    pub what: Follow,
+    /// An earlier track to go on with.
+    pub old: Option<Arc<Motion>>,
+    /// Middle of the area without a track, in picture heights from the picture's middle.
+    pub centre: (f32, f32),
+    /// Makes the area for a picture's size, as it is at the start.
+    pub area: Box<dyn FnOnce(usize, usize) -> Area + Send>,
+}
+
+/// Follows a part of the picture through its frames. Also tells where it was lost.
+pub fn walk(c: &crate::jobs::Control, w: Walk, get: &mut dyn FnMut(i64) -> Result<Gray, String>) -> Result<(Motion, Option<i64>), String> {
+    let first = get(w.start)?;
+    let (pw, ph) = first.size();
+    let px = |q: (f32, f32)| (q.0 * ph as f32 + pw as f32 / 2.0, q.1 * ph as f32 + ph as f32 / 2.0);
+    let start = w.start;
+    let old = w.old.filter(|m| w.direction != 0 && (m.first..m.first + m.steps.len() as i64).contains(&start));
+    let origin = old.as_ref().map_or(w.centre, |m| m.origin);
+    let before = old.as_ref().map(|m| m.at(start)).unwrap_or_default();
+    let mut motion = match &old {
+        Some(m) => (**m).clone(),
+        None => Motion { first: start, steps: vec![Step::default()], origin },
+    };
+    if w.direction > 0 {
+        motion.steps.truncate((start - motion.first + 1) as usize);
+    } else if w.direction < 0 {
+        motion.steps.drain(..(start - motion.first) as usize);
+        motion.first = start;
+    }
+    // The area where it is now, with what the old track did to it.
+    let whole = (w.area)(pw, ph);
+    let back = old.clone();
+    let area: Area = Arc::new(move |x: f32, y: f32| match &back {
+        Some(m) => {
+            let q = m.uncarry(((x - pw as f32 / 2.0) / ph as f32, (y - ph as f32 / 2.0) / ph as f32), start);
+            whole(q.0 * ph as f32 + pw as f32 / 2.0, q.1 * ph as f32 + ph as f32 / 2.0)
+        }
+        None => whole(x, y),
+    });
+    let mut first = Some(first);
+    let (ahead, behind) = (w.length - 1 - start, start);
+    let total = if w.direction == 0 { ahead + behind } else if w.direction > 0 { ahead } else { behind };
+    let (mut done, mut lost) = (0, None);
+    for dir in [1, -1].into_iter().filter(|d| w.direction == 0 || *d == w.direction) {
+        let from = match first.take() {
+            Some(f) => f,
+            None => get(start)?,
+        };
+        let a = area.clone();
+        let mid = px(old.as_ref().map_or(w.centre, |m| m.carry(w.centre, start)));
+        let mut tracker = Tracker::new(from, mid, w.what, 70, Box::new(move |x, y| a(x, y)));
+        if tracker.found() < 3 {
+            return Err("There is too little detail in the area to follow".into());
+        }
+        let mut f = start + dir;
+        while (0..w.length).contains(&f) && !c.stopped() {
+            if tracker.step(get(f)?).is_none() {
+                lost = Some(f);
+                break;
+            }
+            let s = tracker.moved_after(before, px(origin));
+            if dir > 0 {
+                motion.steps.push(s);
+            } else {
+                motion.steps.insert(0, s);
+                motion.first -= 1;
+            }
+            f += dir;
+            done += 1;
+            c.progress(done, total.max(1));
+        }
+    }
+    Ok((motion, lost))
+}
+
+pub fn say_lost(app: &mut App, lost: Option<i64>) {
+    if let Some(f) = lost {
+        app.complain(format!("{} {f}. {}", tr("The tracker lost the picture at frame"), tr("Go there, correct the area and track on.")));
+    }
+}
+
 /// Follows the picture under the chosen window. 0 = both ways.
 fn track(app: &mut App, t: &Target, node: &GradeNode, direction: i64) {
     let (Some(clip), Some(w)) = (t.clip().cloned(), node.windows.get(app.color.window).cloned()) else { return };
     let (p, start, what) = (app.doc.project().clone(), t.local(app), Follow { zoom: app.color.zoom, rotation: app.color.rotation });
     let (id, node_id, window_id) = (clip.id, node.id, w.id);
-    // An earlier track goes on where it is; both ways starts anew.
-    let old = w.track.clone().filter(|m| direction != 0 && (m.first..m.first + m.steps.len() as i64).contains(&start));
     app.pause_all();
     app.run_job("Track Window", Default::default(), Lane::Analysis, move |c| {
-        const H: usize = 540;
-        let tl = p.timeline();
         // The look of the clip must not matter, only its picture.
         let mut plain = (*clip).clone();
         plain.effects.clear();
         plain.grade = Grade::default();
         let mut r = yc_render::Renderer::new(64 << 20, Arc::new(yc_render::Engine::processor()));
-        let mut get = |f: i64| r.ungraded(&p, tl, &plain, f, H).map(|i| (Gray::new(&i), (i.w, i.h))).ok_or("The picture cannot be read");
-        let (first, (pw, ph)) = get(start)?;
-        let aspect = pw as f32 / ph as f32;
-        let place = Place::new(&w, start, aspect);
-        let px = |q: (f32, f32)| (q.0 * ph as f32 + pw as f32 / 2.0, q.1 * ph as f32 + ph as f32 / 2.0);
-        let origin = old.as_ref().map_or(place.centre, |m| m.origin);
-        let before = old.as_ref().map(|m| m.at(start)).unwrap_or_default();
-        let mut motion = match &old {
-            Some(m) => (**m).clone(),
-            None => Motion { first: start, steps: vec![Step::default()], origin },
-        };
-        if direction > 0 {
-            motion.steps.truncate((start - motion.first + 1) as usize);
-        } else if direction < 0 {
-            motion.steps.drain(..(start - motion.first) as usize);
-            motion.first = start;
-        }
-        // The area where the window is now, with what the old track did to it.
-        let whole = yc_render::window_area(&w, start, pw, ph);
-        let back = old.clone();
-        let area = move |x: f32, y: f32| match &back {
-            Some(m) => {
-                let q = m.uncarry(((x - pw as f32 / 2.0) / ph as f32, (y - ph as f32 / 2.0) / ph as f32), start);
-                whole(q.0 * ph as f32 + pw as f32 / 2.0, q.1 * ph as f32 + ph as f32 / 2.0)
-            }
-            None => whole(x, y),
-        };
-        let area = Arc::new(area);
-        let mut first = Some(first);
-        let (ahead, behind) = (clip.duration - 1 - start, start);
-        let total = if direction == 0 { ahead + behind } else if direction > 0 { ahead } else { behind };
-        let (mut done, mut lost) = (0, None);
-        for dir in [1, -1].into_iter().filter(|d| direction == 0 || *d == direction) {
-            let from = match first.take() {
-                Some(f) => f,
-                None => get(start)?.0,
-            };
-            let a = area.clone();
-            let mid = px(old.as_ref().map_or(place.centre, |m| m.carry(place.centre, start)));
-            let mut tracker = Tracker::new(from, mid, what, 70, Box::new(move |x, y| a(x, y)));
-            if tracker.found() < 3 {
-                return Err("There is too little detail inside the window to follow".into());
-            }
-            let mut f = start + dir;
-            while (0..clip.duration).contains(&f) && !c.stopped() {
-                if tracker.step(get(f)?.0).is_none() {
-                    lost = Some(f);
-                    break;
-                }
-                let s = tracker.moved_after(before, px(origin));
-                if dir > 0 {
-                    motion.steps.push(s);
-                } else {
-                    motion.steps.insert(0, s);
-                    motion.first -= 1;
-                }
-                f += dir;
-                done += 1;
-                c.progress(done, total.max(1));
-            }
-        }
+        let mut get = |f: i64| r.ungraded(&p, p.timeline(), &plain, f, 540).map(|i| Gray::new(&i)).ok_or("The picture cannot be read".to_string());
+        // The middle needs the picture's shape, which its first frame tells.
+        let (pw, ph) = get(start)?.size();
+        let walked = walk(
+            c,
+            Walk {
+                length: clip.duration,
+                start,
+                direction,
+                what,
+                old: w.track.clone(),
+                centre: Place::new(&w, start, pw as f32 / ph as f32).centre,
+                area: Box::new(move |pw, ph| Arc::from(yc_render::window_area(&w, start, pw, ph))),
+            },
+            &mut get,
+        );
+        let (motion, lost) = walked?;
         Ok(Box::new(move |app| {
             app.edit("Track Window", |t| {
                 let n = t.clip_mut(id).ok_or(EditError::NoSuchClip)?.grade.nodes.iter_mut().find(|n| n.id == node_id);
@@ -361,9 +403,7 @@ fn track(app: &mut App, t: &Target, node: &GradeNode, direction: i64) {
                 w.track = Some(Arc::new(motion.clone()));
                 Ok(())
             });
-            if let Some(f) = lost {
-                app.complain(format!("The tracker lost the picture at frame {f}. Go there, correct the window and track on."));
-            }
+            say_lost(app, lost);
         }))
     });
 }

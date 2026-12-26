@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pub mod color;
+pub mod composite;
 pub mod deliver;
 pub mod dialogs;
 pub mod extras;
 pub mod gallery;
+pub mod graph;
 pub mod inspector;
 pub mod keys;
 pub mod mixer;
 pub mod multicam;
 pub mod nodes;
+pub mod nodeview;
 pub mod pool;
 pub mod rack;
 pub mod shortcuts;
@@ -45,7 +48,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let panel = Frame::new().fill(th().panel);
     let height = ui.available_height();
     match app.page {
-        Page::Edit | Page::Media | Page::Cut | Page::Composite => {
+        Page::Edit | Page::Media | Page::Cut => {
             Panel::bottom("timeline")
                 .resizable(true)
                 .default_size(height * 0.47)
@@ -103,6 +106,35 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .frame(Frame::new().fill(th().back))
                 .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
         }
+        Page::Composite => {
+            Panel::bottom("graph")
+                .resizable(true)
+                .default_size(height * 0.4)
+                .size_range(150.0..=(height - 200.0).max(151.0))
+                .frame(panel)
+                .show(ui, |ui| {
+                    fill(ui, |ui| {
+                        composite::toolbar(app, ui);
+                        graph::show(app, ui);
+                    })
+                });
+            Panel::bottom("strip").exact_size(84.0).frame(panel).show(ui, |ui| fill(ui, |ui| color::clip_strip(app, ui)));
+            Panel::left("node list")
+                .resizable(true)
+                .default_size(200.0)
+                .size_range(130.0..=420.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| composite::library(app, ui)));
+            Panel::right("node settings")
+                .resizable(true)
+                .default_size(316.0)
+                .size_range(250.0..=460.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| composite::inspector(app, ui)));
+            egui::CentralPanel::no_frame()
+                .frame(Frame::new().fill(th().back))
+                .show(ui, |ui| fill(ui, |ui| nodeview::pair(app, ui)));
+        }
         Page::Audio => {
             Panel::bottom("mixer")
                 .resizable(true)
@@ -129,6 +161,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .frame(Frame::new().fill(th().back))
                 .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));
         }
+    }
+    if app.page == Page::Composite {
+        composite::finder(app, ui.ctx());
+    } else {
+        app.comp.finder = None;
+        app.comp.maker = None;
     }
     rack::editor(app, ui.ctx());
     dialogs::show(app, ui.ctx());

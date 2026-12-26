@@ -136,7 +136,7 @@ nodes! {
     ];
     Crop Transform "Crop" Image [("Image", Port::Image)] [n("Left", 0.0, 1.0, 0.0), n("Right", 0.0, 1.0, 0.0), n("Top", 0.0, 1.0, 0.0), n("Bottom", 0.0, 1.0, 0.0), n("Softness", 0.0, 0.5, 0.0),];
     MatchMove Transform "Tracker" Image [("Background", Port::Image), ("Foreground", Port::Image)] [
-        pick("Operation", &["Match Move", "Stabilize"]), point("Pattern", 0.5, 0.5), n("Pattern Size", 0.01, 0.8, 0.08), n("Search Size", 0.02, 1.0, 0.2), on("Follow Size", true), on("Follow Angle", true), n("Smooth", 0.0, 60.0, 0.0),
+        pick("Operation", &["Match Move", "Stabilize"]), point("Pattern", 0.5, 0.5), n("Pattern Size", 0.01, 0.8, 0.12), on("Follow Size", true), on("Follow Angle", true), n("Smooth", 0.0, 60.0, 0.0),
     ];
     CornerPin Transform "Corner Positioner" Image [("Image", Port::Image)] [point("Top Left", 0.1, 0.1), point("Top Right", 0.9, 0.1), point("Bottom Right", 0.9, 0.9), point("Bottom Left", 0.1, 0.9),];
     TimeShift Transform "Time Speed" Image [("Image", Port::Image)] [n("Speed", -10.0, 10.0, 1.0), n("Delay", -10000.0, 10000.0, 0.0),];
@@ -374,11 +374,106 @@ impl Comp {
             .collect()
     }
 
+    /// The node whose result leaves the graph.
+    pub fn last(&self) -> Option<Id> {
+        self.output()?.inputs[0]
+    }
+
+    /// Gives a node a mask. One that is there already goes into the new one.
+    fn add_mask(&mut self, to: Id, kind: NodeKind) -> Id {
+        let Some(n) = self.node(to) else { return self.add(kind, 0.0, 0.0) };
+        let (x, y) = (n.x, n.y);
+        let input = n.kind.inputs().iter().position(|i| i.1 == Port::Mask);
+        let old = input.and_then(|i| n.inputs[i]);
+        let id = self.add(kind, x - 40.0 - if old.is_some() { 150.0 } else { 0.0 }, y + 90.0);
+        if let Some(i) = input {
+            if let Some(old) = old {
+                // The chain goes on at its far end, so its order stays.
+                let mut first = old;
+                while let Some(n) = self.node(first).filter(|n| n.kind.inputs().first() == Some(&("Mask", Port::Mask))) {
+                    match n.inputs[0] {
+                        Some(b) => first = b,
+                        None => break,
+                    }
+                }
+                let _ = self.connect(id, first, 0);
+            } else {
+                let _ = self.connect(id, to, i);
+            }
+        }
+        id
+    }
+
+    /// Adds something to a scene: into a free input of the Merge 3D it goes through, which is
+    /// made when there is none.
+    fn add_to_scene(&mut self, scene: Id, kind: NodeKind) -> Id {
+        let is_merge = |c: &Self, id: Id| c.node(id).is_some_and(|n| n.kind == NodeKind::Merge3D);
+        let mut join = if is_merge(self, scene) { Some(scene) } else { self.users(scene).into_iter().map(|u| u.0).find(|u| is_merge(self, *u)) };
+        if join.is_some_and(|j| self.node(j).unwrap().inputs.iter().all(Option::is_some)) {
+            join = None;
+        }
+        let join = join.unwrap_or_else(|| self.add_after(scene, NodeKind::Merge3D));
+        let (x, y, free) = {
+            let n = self.node(join).unwrap();
+            (n.x, n.y, n.inputs.iter().position(Option::is_none).unwrap_or(0))
+        };
+        let id = self.add(kind, x - 150.0, y + 60.0 * free as f32);
+        let _ = self.connect(id, join, free);
+        id
+    }
+
+    /// A small scene with the picture of a node on a plane, a light and a camera, on its way to
+    /// the output. Returns the plane, or the letters when there is no picture.
+    pub fn add_scene(&mut self, from: Option<Id>) -> Id {
+        let (x, y) = from.and_then(|f| self.node(f)).map_or((0.0, 0.0), |n| (n.x, n.y));
+        let users = from.map(|f| self.users(f)).unwrap_or_default();
+        let kind = if from.is_some() { NodeKind::Picture3D } else { NodeKind::Text3D };
+        let plane = self.add(kind, x + 150.0, y + 60.0);
+        if let Some(f) = from {
+            let _ = self.connect(f, plane, 0);
+        }
+        let light = self.add(NodeKind::PointLight, x + 150.0, y + 120.0);
+        let camera = self.add(NodeKind::Camera3D, x + 150.0, y + 180.0);
+        let join = self.add(NodeKind::Merge3D, x + 300.0, y + 60.0);
+        for (i, n) in [plane, light, camera].into_iter().enumerate() {
+            let _ = self.connect(n, join, i);
+        }
+        let render = self.add(NodeKind::Render3D, x + 450.0, y);
+        let _ = self.connect(join, render, 0);
+        let mine = [plane, light, camera, join, render];
+        let moved: Vec<Id> = self.nodes.iter().filter(|n| !mine.contains(&n.id) && n.x > x + 60.0 && (n.y - y).abs() < 40.0).map(|n| n.id).collect();
+        for m in moved {
+            self.node_mut(m).unwrap().x += 450.0;
+        }
+        for (to, i) in users {
+            let _ = self.connect(render, to, i);
+        }
+        plane
+    }
+
     /// Adds a node behind another one, into its wires. A second picture that comes in goes
-    /// through a Merge.
+    /// through a Merge, a mask into the node's mask, things in space into its scene.
     pub fn add_after(&mut self, after: Id, kind: NodeKind) -> Id {
         let Some(a) = self.node(after) else { return self.add(kind, 0.0, 0.0) };
+        if a.kind == NodeKind::MediaOut {
+            // Before the way out.
+            let (x, y, last) = (a.x, a.y, a.inputs[0]);
+            return match last {
+                Some(l) => self.add_after(l, kind),
+                None => {
+                    let id = self.add(kind, x - 150.0, y);
+                    let _ = self.connect(id, after, 0);
+                    id
+                }
+            };
+        }
         let (x, y, out) = (a.x, a.y, a.kind.output());
+        if kind.output() == Port::Mask && out == Port::Image && kind.inputs()[0].1 == Port::Mask {
+            return self.add_mask(after, kind);
+        }
+        if out == Port::Scene && kind.output() == Port::Scene && !kind.inputs().iter().any(|i| i.1 == Port::Scene) {
+            return self.add_to_scene(after, kind);
+        }
         let users = self.users(after);
         let input = kind.inputs().iter().position(|i| i.1.accepts(out));
         if let (Some(input), true) = (input, kind.output() != Port::None) {
@@ -533,6 +628,39 @@ mod tests {
         let new = c.duplicate(&copy, 0.0, 200.0);
         let m2 = c.node(new[1]).unwrap();
         assert_eq!((m2.inputs[0], m2.inputs[1]), (None, Some(new[0])));
+    }
+
+    #[test]
+    fn masks_and_things_in_space_find_their_place() {
+        let mut c = Comp::for_clip(true);
+        let a = c.nodes[0].id;
+        let blur = c.add_after(a, NodeKind::Fx(EffectKind::GaussianBlur));
+        let one = c.add_after(blur, NodeKind::Ellipse);
+        assert_eq!(c.node(blur).unwrap().inputs, [Some(a), Some(one)]);
+        // A second mask joins the first; the picture keeps its way.
+        let two = c.add_after(blur, NodeKind::Rectangle);
+        assert_eq!((c.node(blur).unwrap().inputs[1], c.node(one).unwrap().inputs[0]), (Some(one), Some(two)));
+        assert_eq!(c.last(), Some(blur));
+        // Whatever is added to the way out comes before it.
+        let out = c.output().unwrap().id;
+        let glow = c.add_after(out, NodeKind::Fx(EffectKind::Glow));
+        assert_eq!((c.last(), c.node(glow).unwrap().inputs[0]), (Some(glow), Some(blur)));
+        // A scene takes the picture and gives one back.
+        let plane = c.add_scene(Some(glow));
+        let render = c.last().unwrap();
+        assert_eq!(c.node(render).unwrap().kind, NodeKind::Render3D);
+        let join = c.node(render).unwrap().inputs[0].unwrap();
+        let cube = c.add_after(plane, NodeKind::Shape3D);
+        assert_eq!(c.node(join).unwrap().inputs[3], Some(cube));
+        let light = c.add_after(join, NodeKind::SunLight);
+        assert_eq!(c.node(render).unwrap().inputs[0], Some(light), "a light has a scene input of its own");
+        for _ in 0..8 {
+            let n = c.add_after(cube, NodeKind::Text3D);
+            assert!(!c.users(n).is_empty());
+        }
+        let mut same = c.clone();
+        same.repair();
+        assert_eq!(same, c, "every wire is allowed");
     }
 
     #[test]

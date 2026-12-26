@@ -182,7 +182,7 @@ pub fn stabilize(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>) {
             }
         });
         let Some(s) = &clip.stabilize else { return };
-        let mut put = |app: &mut App, live: bool, f: &dyn Fn(&mut Stabilize)| {
+        let put = |app: &mut App, live: bool, f: &dyn Fn(&mut Stabilize)| {
             change(app, "Stabilization", &ids, live, |c| {
                 if let Some(s) = &mut c.stabilize {
                     f(s);
@@ -295,8 +295,8 @@ fn list(app: &mut App, ui: &mut Ui, track: TrackRef, now: Id) {
     }
 }
 
-/// The fields for the look of a text. `whole` adds what only titles have.
-pub fn title_fields(app: &mut App, ui: &mut Ui, t: &mut Title, whole: bool) {
+/// Font, bold and italic.
+pub fn font_fields(app: &mut App, ui: &mut Ui, t: &mut Title) {
     let fonts = app.fonts.clone();
     ui.horizontal(|ui| {
         let shown = if t.font.is_empty() { tr("Default font") } else { t.font.as_str() }.to_string();
@@ -309,6 +309,11 @@ pub fn title_fields(app: &mut App, ui: &mut Ui, t: &mut Title, whole: bool) {
         ui.toggle_value(&mut t.bold, RichText::new("B").strong());
         ui.toggle_value(&mut t.italic, RichText::new("I").italics());
     });
+}
+
+/// The fields for the look of a text. `whole` adds what only titles have.
+pub fn title_fields(app: &mut App, ui: &mut Ui, t: &mut Title, whole: bool) {
+    font_fields(app, ui, t);
     let field = |ui: &mut Ui, label: &str, w: &mut dyn FnMut(&mut Ui)| {
         ui.horizontal(|ui| {
             name(ui, label);

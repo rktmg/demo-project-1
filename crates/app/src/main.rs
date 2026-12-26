@@ -49,6 +49,13 @@ impl eframe::App for Window {
         }
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if self.shot.is_some() {
+            // Whatever the pointer hovers would be on the picture.
+            raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_)));
+        }
+    }
+
     fn persist_egui_memory(&self) -> bool {
         self.shot.is_none()
     }

@@ -212,6 +212,7 @@ pub struct App {
     pub library_open: bool,
     pub inspector_tab: usize,
     pub color: crate::ui::color::ColorState,
+    pub comp: crate::ui::composite::CompState,
     pub sound: crate::sound::SoundState,
     pub keymap: crate::commands::Keymap,
     /// The text field of the inspector gets the keyboard with the next picture.
@@ -351,6 +352,7 @@ impl App {
             library_open: false,
             inspector_tab: 0,
             color: Default::default(),
+            comp: Default::default(),
             sound: Default::default(),
             keymap: Default::default(),
             focus_text: false,

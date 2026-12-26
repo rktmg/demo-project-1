@@ -95,7 +95,7 @@ fn reaches_out(k: EffectKind) -> bool {
 impl Renderer {
     /// `memory` bounds the decoded frames that are kept.
     pub fn new(memory: usize, engine: Arc<Engine>) -> Self {
-        Self { frames: FramePool::new(8, memory), text: None, engine, kept: Default::default(), depth: 0 }
+        Self { frames: FramePool::new(8, memory), text: None, engine, kept: compose::Kept::new(memory), depth: 0 }
     }
 
     /// Never shows proxies, as an export has to.

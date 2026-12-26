@@ -108,6 +108,73 @@ pub enum Light {
     Ambient { color: V3 },
 }
 
+/// Where a point of the world lies on a picture of a size, if it is before the camera.
+pub fn project(camera: &Frame3, angle: f32, size: (f32, f32), p: V3) -> Option<(f32, f32)> {
+    let q = camera.seen(p);
+    if q[2] > -0.02 {
+        return None;
+    }
+    let zoom = size.1 / 2.0 / (angle.clamp(1.0, 175.0).to_radians() / 2.0).tan();
+    Some((size.0 / 2.0 - q[0] / q[2] * zoom, size.1 / 2.0 + q[1] / q[2] * zoom))
+}
+
+/// A camera that is moved around a point with the mouse, for looking at a scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orbit {
+    /// Degrees.
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+    pub target: V3,
+}
+
+impl Default for Orbit {
+    fn default() -> Self {
+        Self { yaw: 30.0, pitch: 20.0, distance: 4.5, target: [0.0; 3] }
+    }
+}
+
+impl Orbit {
+    pub const ANGLE: f32 = 40.0;
+
+    pub fn camera(&self) -> Frame3 {
+        let ((sy, cy), (sp, cp)) = (self.yaw.to_radians().sin_cos(), self.pitch.to_radians().sin_cos());
+        let d = self.distance.max(0.05);
+        let t = self.target;
+        Frame3::look([t[0] + sy * cp * d, t[1] + sp * d, t[2] + cy * cp * d], t)
+    }
+}
+
+/// A net on the ground with the x axis in red and the z axis in blue.
+pub fn ground() -> Mesh {
+    use std::sync::OnceLock;
+    static PICTURE: OnceLock<Arc<Image>> = OnceLock::new();
+    const CELLS: usize = 20;
+    const N: usize = 1280;
+    let picture = PICTURE.get_or_init(|| {
+        let cell = N / CELLS;
+        Arc::new(Image::from_fn(N + 2, N + 2, |x, y| {
+            let line = |v: usize| v % cell < 2;
+            let middle = |v: usize| (N / 2 - 1..N / 2 + 3).contains(&v);
+            if middle(y) {
+                [0.8, 0.2, 0.2, 0.9]
+            } else if middle(x) {
+                [0.22, 0.36, 0.85, 0.9]
+            } else if line(x) || line(y) {
+                [0.3, 0.3, 0.32, 0.6]
+            } else {
+                [0.0; 4]
+            }
+        }))
+    });
+    let size = CELLS as f32;
+    Mesh {
+        triangles: Arc::new(solid(0, size, size, 1.0)),
+        look: Look { color: [1.0; 3], opacity: 1.0, shine: 0.0, sharp: 1.0, lit: false, picture: Some(picture.clone()) },
+        place: Frame3::new([0.0; 3], [-90.0, 0.0, 0.0], 1.0),
+    }
+}
+
 /// Everything that comes along a scene wire.
 #[derive(Clone, Debug, Default)]
 pub struct World {
@@ -576,6 +643,26 @@ mod tests {
         let i = render(&w, 100, 100, &how());
         assert!(i.at(66, 50)[0] > i.at(50, 50)[0] + 0.3 && i.at(34, 50)[0] < 0.05);
         assert_eq!(i.at(5, 5), [0.0; 4]);
+    }
+
+    #[test]
+    fn points_are_found_on_the_picture() {
+        let o = Orbit { yaw: 90.0, pitch: 0.0, distance: 2.0, target: [0.0, 0.0, 0.0] };
+        let c = o.camera();
+        let mid = project(&c, 90.0, (200.0, 100.0), [0.0; 3]).unwrap();
+        assert!((mid.0 - 100.0).abs() < 1e-3 && (mid.1 - 50.0).abs() < 1e-3);
+        // From the right, what is behind the target in z lies to its right.
+        let p = project(&c, 90.0, (200.0, 100.0), [0.0, 1.0, -1.0]).unwrap();
+        assert!((p.0 - 125.0).abs() < 1e-3 && (p.1 - 25.0).abs() < 1e-3, "{p:?}");
+        assert!(project(&c, 90.0, (200.0, 100.0), [3.0, 0.0, 0.0]).is_none());
+        // The renderer agrees.
+        let mut w = World { camera: Some((c, 90.0)), ..Default::default() };
+        w.meshes.push(mesh(solid(2, 0.1, 0.1, 0.1), look([1.0; 3]), Frame3 { at: [0.0, 1.0, -1.0], ..Default::default() }));
+        let i = render(&w, 200, 100, &how());
+        assert!(i.at(125, 25)[0] > 0.9 && i.at(125, 33)[0] == 0.0);
+        w.meshes = vec![ground()];
+        w.camera = Some((Orbit::default().camera(), Orbit::ANGLE));
+        assert!(render(&w, 200, 100, &how()).px.iter().filter(|p| p[3] > 0.1).count() > 500);
     }
 
     #[test]

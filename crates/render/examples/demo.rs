@@ -87,5 +87,67 @@ fn main() {
         Ok(())
     })
     .unwrap();
+    d.edit("Composition", |p| {
+        // Letters in space with sparks behind them, on a picture that is out of focus.
+        let m = p.media.iter().find(|m| m.name.starts_with("Sunrise")).unwrap().id;
+        let fps = p.timeline().fps;
+        let at = p.timeline().duration();
+        let clips = p.make_clips(m, Some((fps.frames_to_us(120), fps.frames_to_us(240))), 120);
+        let new = p.timeline_mut().source_edit(clips, SourceEdit::Overwrite, Some(0), Some(0), at)?.0;
+        let c = p.timeline_mut().clip_mut(new[0]).unwrap();
+        c.name = "Opening".into();
+        c.comp = Some(std::sync::Arc::new(opening()));
+        Ok(())
+    })
+    .unwrap();
     d.save(&dir.join("Demo.yacut")).unwrap();
+}
+
+fn opening() -> Comp {
+    let mut c = Comp { nodes: Vec::new(), next_id: 1 };
+    let set = |c: &mut Comp, id: Id, list: &[(&str, f64)]| {
+        let n = c.node_mut(id).unwrap();
+        for (l, v) in list {
+            let i = n.index_of(l).unwrap_or_else(|| panic!("{l}"));
+            n.values[i].base = *v;
+        }
+    };
+    let keys = |c: &mut Comp, id: Id, label: &str, list: &[(i64, f64)]| {
+        let n = c.node_mut(id).unwrap();
+        let i = n.index_of(label).unwrap();
+        n.values[i].keys = list.iter().map(|k| Key { frame: k.0, value: k.1, interp: Interp::EaseInOut }).collect();
+    };
+    let media = c.add(NodeKind::MediaIn, 0.0, 0.0);
+    let blur = c.add(NodeKind::Fx(EffectKind::GaussianBlur), 160.0, 0.0);
+    set(&mut c, blur, &[("Radius", 26.0)]);
+    let ring = c.add(NodeKind::Ellipse, 160.0, -80.0);
+    set(&mut c, ring, &[("Width", 1.1), ("Height", 0.7), ("Soft Edge", 0.35), ("Invert", 1.0)]);
+    let sparks = c.add(NodeKind::Particles, 160.0, 80.0);
+    set(&mut c, sparks, &[("Per Second", 140.0), ("Emitter Width", 1.6), ("Speed", 0.3), ("Gravity", -0.05), ("Size", 16.0), ("Turbulence", 0.5), ("Lifetime", 3.0)]);
+    let over = c.add(NodeKind::Merge, 340.0, 0.0);
+    let title = c.add(NodeKind::Text3D, 340.0, 170.0);
+    c.node_mut(title).unwrap().title = Some(Box::new(Title { text: "YamAarCut".into(), bold: true, ..Title::default() }));
+    set(&mut c, title, &[("Depth", 0.3), ("Size", 0.95), ("Color", 0.98), ("Side Color", 0.85), ("Shine", 0.7)]);
+    let torus = c.add(NodeKind::Shape3D, 340.0, 230.0);
+    set(&mut c, torus, &[("Shape", 5.0), ("Size", 3.0), ("Height", 0.35), ("Rotate X", 78.0), ("Z", -0.6), ("Color", 0.95), ("Shine", 0.8)]);
+    let light = c.add(NodeKind::PointLight, 340.0, 290.0);
+    set(&mut c, light, &[("X", -2.0), ("Y", 2.5), ("Z", 3.0), ("Intensity", 1.1)]);
+    let soft = c.add(NodeKind::AmbientLight, 340.0, 350.0);
+    set(&mut c, soft, &[("Intensity", 0.3)]);
+    let camera = c.add(NodeKind::Camera3D, 340.0, 410.0);
+    set(&mut c, camera, &[("Look at Target", 1.0), ("Y", 0.35), ("Z", 2.7)]);
+    keys(&mut c, camera, "X", &[(0, -2.2), (110, 1.0)]);
+    let scene = c.add(NodeKind::Merge3D, 520.0, 260.0);
+    let render = c.add(NodeKind::Render3D, 680.0, 170.0);
+    let last = c.add(NodeKind::Merge, 680.0, 0.0);
+    let glow = c.add(NodeKind::Fx(EffectKind::Glow), 840.0, 0.0);
+    set(&mut c, glow, &[("Strength", 0.5), ("Threshold", 0.8)]);
+    let out = c.add(NodeKind::MediaOut, 1000.0, 0.0);
+    for (from, to, i) in [
+        (media, blur, 0), (ring, blur, 1), (blur, over, 0), (sparks, over, 1), (over, last, 0), (title, scene, 0), (torus, scene, 1), (light, scene, 2),
+        (soft, scene, 3), (camera, scene, 4), (scene, render, 0), (render, last, 1), (last, glow, 0), (glow, out, 0),
+    ] {
+        c.connect(from, to, i).unwrap();
+    }
+    c
 }

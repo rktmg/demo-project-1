@@ -34,15 +34,18 @@ enum Made {
 }
 
 /// Results that may be of use again.
-#[derive(Default)]
 pub(crate) struct Kept {
     all: HashMap<u64, (Made, usize, u64)>,
     held: usize,
     clock: u64,
+    most: usize,
 }
 
 impl Kept {
-    const MOST: usize = 400 << 20;
+    /// `most` is the memory it may take.
+    pub fn new(most: usize) -> Self {
+        Self { all: HashMap::new(), held: 0, clock: 0, most }
+    }
 
     fn get(&mut self, key: u64) -> Option<Made> {
         self.clock += 1;
@@ -61,14 +64,14 @@ impl Kept {
         if let Some(old) = self.all.insert(key, (made.clone(), size, self.clock)) {
             self.held -= old.1;
         }
-        while self.held > Self::MOST && self.all.len() > 1 {
+        while self.held > self.most && self.all.len() > 1 {
             let oldest = *self.all.iter().min_by_key(|e| e.1 .2).unwrap().0;
             self.held -= self.all.remove(&oldest).unwrap().1;
         }
     }
 
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self::new(self.most);
     }
 }
 
@@ -114,7 +117,16 @@ fn moves(k: EffectKind) -> bool {
     matches!(k, FilmGrain | Vhs | Glitch | FilmDamage | Wave | Ripple | CameraShake | Echo | FrameBlend | Stutter | Strobe | OldTv)
 }
 
-/// Seconds, pixels and the like that nodes need.
+/// How a node is looked at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Looking {
+    /// Of scenes.
+    pub orbit: space::Orbit,
+    /// Only the alpha, as grey.
+    pub alpha: bool,
+}
+
+/// The size of the picture as numbers.
 struct Look2 {
     w: f32,
     h: f32,
@@ -157,6 +169,31 @@ impl Renderer {
         }
         let pic = self.node_pic(&mut g, id, local);
         Some(self.engine.cpu(&pic))
+    }
+
+    /// A node's result as it is shown on the Compositing page: pictures on a checkerboard, masks
+    /// in grey, scenes from a camera of their own above a net on the ground.
+    #[allow(clippy::too_many_arguments)]
+    pub fn node_view(&mut self, p: &Project, t: &Timeline, clip: &Clip, local: i64, node: Id, h: usize, how: &Looking) -> Option<Picture> {
+        let kind = clip.comp.as_deref()?.node(node)?.kind;
+        if kind.output() == Port::Scene {
+            let mut world = (*self.node_world(p, t, clip, local, node, h)?).clone();
+            world.camera = Some((how.orbit.camera(), space::Orbit::ANGLE));
+            world.meshes.push(space::ground());
+            let w = (t.width as usize * h / t.height.max(1) as usize).max(1);
+            let back = How { fine: 2, background: [0.085, 0.088, 0.1, 1.0], wires: false, fog: 0.0 };
+            return Some(space::render(&world, w, h, &back).to_picture());
+        }
+        let mut i = (*self.node_image(p, t, clip, local, node, h)?).clone();
+        let grey = how.alpha || kind.output() == Port::Mask;
+        i.map(|x, y, p| {
+            if grey {
+                return [p[3], p[3], p[3], 1.0];
+            }
+            let c = if (x / 12 + y / 12) % 2 == 0 { 0.16 } else { 0.21 };
+            over([c, c, c, 1.0], p, BlendMode::Normal)
+        });
+        Some(i.to_picture())
     }
 
     /// The scene a node of the 3D group gives, for the viewers.
@@ -600,8 +637,7 @@ impl Renderer {
             let i = n.index_of(s).unwrap_or(0);
             [0, 1, 2].map(|c| n.at(i + c, frame) as f32 * k)
         };
-        let place = |turn: [f32; 3], size: f32| Frame3::new([v("X"), v("Y"), v("Z")], turn, size);
-        let turned = || [v("Rotate X"), v("Rotate Y"), v("Rotate Z")];
+        let place = place_of(n, frame);
         // Scenes that come in.
         if n.kind != NodeKind::Repeat3D {
             for (i, input) in n.kind.inputs().iter().enumerate().filter(|i| i.1 .1 == Port::Scene) {
@@ -635,14 +671,14 @@ impl Renderer {
                 } else {
                     space::solid(v("Shape").round() as usize, v("Width"), v("Height"), v("Depth"))
                 };
-                world.meshes.push(Mesh { triangles: Arc::new(triangles), look, place: place(turned(), v("Size")) });
+                world.meshes.push(Mesh { triangles: Arc::new(triangles), look, place });
             }
             NodeKind::Text3D => {
                 let Some(t) = &n.title else { return world };
                 let glyphs = self.text.get_or_insert_default().outlines(t);
                 let parts = space::letters(&glyphs, v("Depth"));
                 // One em is a bit less than half the height of the picture at the camera's target.
-                let at = place(turned(), v("Size") * 0.4);
+                let at = Frame3 { axes: place.axes.map(|a| a.map(|v| v * 0.4)), ..place };
                 for (triangles, c) in parts.into_iter().zip(["Color", "Side Color"]) {
                     let look = Look {
                         color: color(c, 1.0),
@@ -655,7 +691,7 @@ impl Renderer {
                     world.meshes.push(Mesh { triangles: Arc::new(triangles), look, place: at });
                 }
             }
-            NodeKind::Merge3D => world = world.moved(&place(turned(), v("Size"))),
+            NodeKind::Merge3D => world = world.moved(&place),
             NodeKind::Repeat3D => {
                 let Some(w) = n.inputs[0].and_then(|i| self.node_scene(g, i, frame)) else { return world };
                 let step = Frame3::new([v("Step X"), v("Step Y"), v("Step Z")], [v("Turn X"), v("Turn Y"), v("Turn Z")], v("Size per Copy"));
@@ -667,16 +703,7 @@ impl Renderer {
                     at = step.within(&at);
                 }
             }
-            NodeKind::Camera3D => {
-                let at = [v("X"), v("Y"), v("Z")];
-                let f = if v("Look at Target") > 0.5 {
-                    let roll = Frame3::new([0.0; 3], [0.0, 0.0, v("Rotate Z")], 1.0);
-                    roll.within(&Frame3::look(at, [v("Target X"), v("Target Y"), v("Target Z")]))
-                } else {
-                    Frame3::new(at, turned(), 1.0)
-                };
-                world.camera = Some((f, v("Angle of View")));
-            }
+            NodeKind::Camera3D => world.camera = Some((place, v("Angle of View"))),
             NodeKind::PointLight => world.lights.push(Light::Point {
                 at: [v("X"), v("Y"), v("Z")],
                 color: color("Color", v("Intensity")),
@@ -691,6 +718,18 @@ impl Renderer {
         }
         world
     }
+}
+
+/// Where a node of the 3D group puts its things, by its own values.
+pub fn place_of(n: &CompNode, frame: i64) -> Frame3 {
+    let v = |s: &str| n.get(s, frame) as f32;
+    let at = [v("X"), v("Y"), v("Z")];
+    if n.kind == NodeKind::Camera3D && v("Look at Target") > 0.5 {
+        let roll = Frame3::new([0.0; 3], [0.0, 0.0, v("Rotate Z")], 1.0);
+        return roll.within(&Frame3::look(at, [v("Target X"), v("Target Y"), v("Target Z")]));
+    }
+    let size = if n.index_of("Size").is_some() { v("Size") } else { 1.0 };
+    Frame3::new(at, [v("Rotate X"), v("Rotate Y"), v("Rotate Z")], size)
 }
 
 fn other_time(n: &CompNode, frame: i64) -> i64 {

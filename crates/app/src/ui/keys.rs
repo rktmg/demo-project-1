@@ -7,12 +7,19 @@ use eframe::egui::{Context, Event, Key};
 
 pub fn handle(app: &mut App, ctx: &Context) {
     // Typing belongs to the text field, and an open question comes first.
-    if ctx.text_edit_focused() || app.dialog.is_some() {
+    if ctx.text_edit_focused() || app.dialog.is_some() || app.comp.finder.is_some() {
         return;
     }
     let events = ctx.input(|i| i.events.clone());
     for e in events {
         match e {
+            Event::Copy | Event::Cut if app.page == Page::Composite => {
+                super::composite::copy(app, e == Event::Cut);
+                if !app.comp.copied.is_empty() {
+                    ctx.copy_text(format!("{} nodes", yc_core::APP_NAME));
+                }
+            }
+            Event::Paste(_) if app.page == Page::Composite => super::composite::paste(app),
             Event::Copy | Event::Cut => {
                 app.copy(e == Event::Cut);
                 // The system clipboard must hold something, or Paste would never arrive.
@@ -91,5 +98,6 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
     ),
     ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "zoom-in", "zoom-out", "zoom-fit"]),
     ("Color Page", &["node-serial", "node-parallel", "node-layer", "node-toggle", "node-delete", "bypass", "highlight", "grab-still"]),
+    ("Compositing Page", &["comp-find", "comp-view", "comp-toggle", "comp-rename", "comp-duplicate", "comp-delete", "comp-fit"]),
     ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "project-settings", "new-timeline", "shortcuts", "quit"]),
 ];

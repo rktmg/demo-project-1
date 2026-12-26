@@ -2,6 +2,7 @@
 //! Commands that need no window: file information and export.
 
 use crate::app::{App, Page};
+use crate::prefs::{Language, Look};
 use eframe::egui;
 use std::io::Write;
 use std::path::PathBuf;
@@ -156,36 +157,41 @@ fn export(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `screenshot PROJECT OUT.png [--page edit] [--at FRAME] [--size WxH] [--select CLIP]`: opens
-/// the real window, waits for it to settle and saves a picture of it. For documentation and
-/// checks.
+/// `screenshot PROJECT OUT.png [--page edit] [--at FRAME] [--size WxH] [--select CLIP]
+/// [--node NODE] [--show NODE] [--look LOOK] [--language en]`: opens the real window, waits for it
+/// to settle and saves a picture of it. For documentation and checks.
 pub struct Shot {
     out: PathBuf,
     page: Page,
     at: i64,
     select: Option<String>,
     source: Option<usize>,
+    /// The chosen node on the Compositing page, and the one in its viewer.
+    node: Option<String>,
+    show: Option<String>,
+    look: Option<String>,
+    language: Option<String>,
     pub size: [f32; 2],
     frames: u32,
 }
 
 impl Shot {
     fn parse(args: &[String]) -> Result<Start, String> {
-        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, size: [1600.0, 900.0], frames: 0 };
+        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, node: None, show: None, look: None, language: None, size: [1600.0, 900.0], frames: 0 };
         let (mut files, mut it) = (Vec::new(), args.iter());
         while let Some(a) = it.next() {
             let mut value = || it.next().ok_or(format!("{a} needs a value"));
             match a.as_str() {
                 "--page" => {
-                    s.page = match value()?.as_str() {
-                        "color" => Page::Color,
-                        "audio" => Page::Audio,
-                        "deliver" => Page::Deliver,
-                        _ => Page::Edit,
-                    }
+                    let v = value()?.to_lowercase();
+                    s.page = Page::ALL.iter().find(|p| p.1.to_lowercase() == v).ok_or(format!("there is no page “{v}”"))?.0;
                 }
                 "--at" => s.at = value()?.parse().map_err(|_| "--at needs a frame")?,
                 "--select" => s.select = Some(value()?.clone()),
+                "--node" => s.node = Some(value()?.clone()),
+                "--show" => s.show = Some(value()?.clone()),
+                "--look" => s.look = Some(value()?.to_lowercase()),
+                "--language" => s.language = Some(value()?.to_lowercase()),
                 "--source" => s.source = value()?.parse().ok(),
                 "--size" => {
                     let v = value()?;
@@ -204,6 +210,21 @@ impl Shot {
         self.frames += 1;
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
         match self.frames {
+            2 => {
+                if let Some(l) = &self.look {
+                    if let Some(k) = Look::ALL.iter().find(|k| k.label().to_lowercase() == *l) {
+                        app.prefs.look = *k;
+                    }
+                }
+                if let Some(l) = &self.language {
+                    app.prefs.language = match l.as_str() {
+                        "ne" => Language::Nepali,
+                        "ja" => Language::Japanese,
+                        _ => Language::English,
+                    };
+                }
+                app.apply_prefs();
+            }
             3 => {
                 app.page = self.page;
                 if let Some(id) = self.source.and_then(|i| app.doc.project().media.get(i)).map(|m| m.id) {
@@ -219,6 +240,16 @@ impl Shot {
                     }
                 }
                 app.status = None;
+            }
+            // The page has met its clip by now.
+            8 => {
+                let node = |app: &App, name: &Option<String>| {
+                    let c = crate::ui::composite::comp_of(&*crate::ui::composite::subject(app)?);
+                    let name = name.as_ref()?;
+                    c.nodes.iter().find(|n| n.name.contains(name.as_str())).map(|n| n.id)
+                };
+                app.comp.picked.extend(node(app, &self.node));
+                app.comp.shown = node(app, &self.show);
             }
             // Pictures, waveforms and thumbnails are ready by then.
             140 => {

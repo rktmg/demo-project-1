@@ -4,6 +4,7 @@
 
 use crate::app::*;
 use crate::prefs::KeySet;
+use crate::ui::composite;
 use eframe::egui::Key;
 use std::collections::{BTreeMap, HashMap};
 use yc_core::edit::SourceEdit;
@@ -32,6 +33,9 @@ macro_rules! commands {
     };
     (@one $id:literal $label:literal [color] $run:expr) => {
         Command { id: $id, label: $label, on: |_| true, run: $run, repeats: false, page: Some(Page::Color) }
+    };
+    (@one $id:literal $label:literal [comp] $run:expr) => {
+        Command { id: $id, label: $label, on: |_| true, run: $run, repeats: false, page: Some(Page::Composite) }
     };
     (@one $id:literal $label:literal [if $on:expr] $run:expr) => {
         Command { id: $id, label: $label, on: $on, run: $run, repeats: false, page: None }
@@ -219,6 +223,17 @@ pub static ALL: &[Command] = commands! {
         a.color.show = if a.color.show.is_some() { None } else { Some(Show::Selection) };
     };
     "grab-still" "Grab Still" [color] => |a| a.grab_still();
+    // Compositing
+    "comp-find" "Add a Node…" [comp] => |a| {
+        let at = a.ctx.input(|i| i.pointer.latest_pos()).unwrap_or_default();
+        composite::open_finder(a, at, None, None);
+    };
+    "comp-view" "Keep the Node in the Viewer" [comp] => composite::view;
+    "comp-toggle" "Switch the Nodes On or Off" [comp] => composite::toggle;
+    "comp-rename" "Rename the Node" [comp] => composite::rename;
+    "comp-duplicate" "Duplicate the Nodes" [comp] => composite::duplicate;
+    "comp-delete" "Delete the Nodes" [comp] => composite::delete;
+    "comp-fit" "Show the Whole Graph" [comp] => crate::ui::graph::fit;
 };
 
 pub fn find(id: &str) -> Option<&'static Command> {
@@ -330,6 +345,13 @@ const STANDARD: &[(&str, &str)] = &[
     ("bypass", "Shift+D"),
     ("highlight", "Shift+H"),
     ("grab-still", "Ctrl+Alt+G"),
+    ("comp-find", "Shift+Space"),
+    ("comp-view", "1"),
+    ("comp-toggle", "Ctrl+P"),
+    ("comp-rename", "F2"),
+    ("comp-duplicate", "Ctrl+D"),
+    ("comp-delete", "Delete Backspace"),
+    ("comp-fit", "F"),
 ];
 
 /// Where Premiere Pro puts things.
@@ -574,7 +596,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for (id, keys) in STANDARD {
             for k in keys.split_whitespace() {
-                assert!(seen.insert((find(id).unwrap().page.is_some(), k)), "{k} twice");
+                assert!(seen.insert((find(id).unwrap().page.map(|p| p as u8), k)), "{k} twice");
             }
         }
     }

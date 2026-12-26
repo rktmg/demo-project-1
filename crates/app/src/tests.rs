@@ -353,7 +353,7 @@ fn rubber_band_and_zoom() {
 #[test]
 fn pages_menus_and_inspector_open() {
     let mut u = Ui::edited();
-    for page in ["Color page", "Audio page", "Deliver page", "Edit page"] {
+    for page in ["Composite page", "Color page", "Audio page", "Deliver page", "Edit page"] {
         u.h.get_by_label(page).click();
         u.steps(4);
     }
@@ -427,6 +427,159 @@ fn grading_with_nodes_windows_tracker_and_stills() {
         u.h.get_by_label(name).click();
         u.steps(3);
     }
+}
+
+/// The graph of the first clip.
+fn graph(u: &mut Ui) -> Comp {
+    let c = u.app().t().video[0].clips[0].clone();
+    c.comp.as_deref().cloned().unwrap_or_default()
+}
+
+fn find(c: &Comp, k: NodeKind) -> CompNode {
+    c.nodes.iter().find(|n| n.kind == k).unwrap_or_else(|| panic!("no {k:?}")).clone()
+}
+
+/// Waits until the node viewer shows a node at the playhead, and returns its picture.
+fn viewed(u: &mut Ui, node: Id) -> std::sync::Arc<yc_render::Picture> {
+    let frame = u.app().playhead();
+    u.steps(3);
+    u.wait("the node's picture", |a| {
+        let ready = a.comp.maker.as_ref().and_then(|m| m.ready());
+        ready.is_some_and(|r| r.0 == node && r.1 == frame)
+    });
+    u.app().comp.maker.as_ref().and_then(|m| m.ready()).and_then(|r| r.2).expect("a picture")
+}
+
+#[test]
+fn a_picture_is_built_from_nodes() {
+    let mut u = Ui::edited();
+    u.app().go(10);
+    u.h.get_by_label("Composite page").click();
+    u.steps(8);
+    // Looking at it changes nothing.
+    assert!(u.app().t().video[0].clips[0].comp.is_none());
+    u.h.get_by_label("New Gaussian Blur").click();
+    u.steps(4);
+    let blur = NodeKind::Fx(EffectKind::GaussianBlur);
+    let c = graph(&mut u);
+    assert_eq!(find(&c, NodeKind::MediaOut).inputs, [Some(find(&c, blur).id)]);
+    assert_eq!(u.app().comp.picked, [find(&c, blur).id]);
+    // The list of all nodes, by name.
+    u.key(Key::Space, Modifiers::SHIFT);
+    u.steps(3);
+    u.h.event(Event::Text("glo".into()));
+    u.steps(2);
+    u.key(Key::Enter, NO);
+    let glow = NodeKind::Fx(EffectKind::Glow);
+    let c = graph(&mut u);
+    assert_eq!(find(&c, glow).inputs[0], Some(find(&c, blur).id));
+    assert_eq!(c.last(), Some(find(&c, glow).id));
+    // A wire from the first node past the blur.
+    u.key(Key::F, NO);
+    let from = u.h.get_by_label("Media In node").rect().right_center();
+    let to = u.h.get_by_label("Glow node").rect();
+    let input = to.left_center() - vec2(0.0, 6.5 * u.app().comp.zoom);
+    u.drag(from, input);
+    let c = graph(&mut u);
+    assert_eq!(find(&c, glow).inputs, [Some(find(&c, NodeKind::MediaIn).id), None]);
+    assert_eq!(u.app().doc.undo_name(), Some("Connect Nodes"));
+    // The blur is not needed any more, but undo brings it back.
+    let p = u.h.get_by_label("Gaussian Blur node").rect().center();
+    u.click(p, NO);
+    u.key(Key::Delete, NO);
+    assert!(graph(&mut u).nodes.iter().all(|n| n.kind != blur));
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert!(graph(&mut u).nodes.iter().any(|n| n.kind == blur));
+    // Dropped into a wire, it is part of it again.
+    let glow_at = u.h.get_by_label("Glow node").rect();
+    let p = u.h.get_by_label("Gaussian Blur node").rect().center();
+    let (a, b) = (u.h.get_by_label("Media In node").rect().right_center(), glow_at.left_center());
+    u.drag(p, a + (b - a) * 0.5 + vec2(0.0, 60.0));
+    u.key(Key::F, NO);
+    let (a, b) = (u.h.get_by_label("Media In node").rect().right_center(), u.h.get_by_label("Glow node").rect().left_center());
+    let p = u.h.get_by_label("Gaussian Blur node").rect().center();
+    u.drag(p, a + (b - a) * 0.5);
+    let c = graph(&mut u);
+    assert_eq!(find(&c, glow).inputs[0], Some(find(&c, blur).id), "{c:#?}");
+    // Copies.
+    let n = c.nodes.len();
+    u.key(Key::D, Modifiers::COMMAND);
+    assert_eq!(graph(&mut u).nodes.len(), n + 1);
+    u.key(Key::P, Modifiers::COMMAND);
+    let last = u.app().comp.picked[0];
+    assert!(!graph(&mut u).node(last).unwrap().enabled);
+}
+
+#[test]
+fn shapes_brushes_tracks_and_scenes_in_the_node_viewer() {
+    let mut u = Ui::edited();
+    u.app().go(10);
+    u.h.get_by_label("Composite page").click();
+    u.steps(8);
+    u.h.get_by_label("New Color Corrector").click();
+    u.steps(3);
+    u.h.get_by_label("New Ellipse").click();
+    u.steps(4);
+    let c = graph(&mut u);
+    let ring = find(&c, NodeKind::Ellipse);
+    assert_eq!(find(&c, NodeKind::Corrector).inputs[1], Some(ring.id));
+    let pic = viewed(&mut u, ring.id);
+    let w = pic.w;
+    assert!(pic.pixel(w / 2, pic.h / 2)[0] > 250 && pic.pixel(2, 2)[0] < 5);
+    // The right handle makes it wider, on both sides.
+    let from = u.h.get_by_label("Node handle 0").rect().center();
+    u.drag(from, from + vec2(30.0, 0.0));
+    let wide = find(&graph(&mut u), NodeKind::Ellipse).get("Width", 10);
+    assert!(wide > 0.62, "{wide}");
+    assert_eq!(u.app().doc.undo_name(), Some("Shape Node"));
+    // Painting over the result.
+    u.app().comp.picked.clear();
+    u.h.get_by_label("New Paint").click();
+    u.steps(4);
+    let paint = find(&graph(&mut u), NodeKind::Paint).id;
+    viewed(&mut u, paint);
+    let mid = u.h.get_by_label("Node viewer").rect().center();
+    u.drag(mid - vec2(60.0, 0.0), mid + vec2(60.0, 10.0));
+    let n = find(&graph(&mut u), NodeKind::Paint);
+    assert!(n.strokes.len() == 1 && n.strokes[0].points.len() > 3);
+    let pic = viewed(&mut u, paint);
+    assert!(pic.pixel(pic.w / 2, pic.h / 2 + 1).iter().all(|v| *v > 240));
+    // The tracker follows the picture.
+    u.h.get_by_label("New Tracker").click();
+    u.steps(4);
+    let t = find(&graph(&mut u), NodeKind::MatchMove).id;
+    crate::ui::composite::edit_node(u.app(), t, "Box", false, |n| {
+        let i = n.index_of("Pattern Size").unwrap();
+        n.values[i].base = 0.4;
+    });
+    u.steps(2);
+    u.h.get_by_label("Track forward").click();
+    u.steps(2);
+    u.wait("the tracker", |a| a.jobs.is_empty());
+    let n = find(&graph(&mut u), NodeKind::MatchMove);
+    assert!(n.track.is_some_and(|t| t.first == 10 && t.steps.len() > 5));
+    // A scene, walked around with the mouse; the arrows move the chosen plane.
+    u.h.get_by_label("3D Scene").click();
+    u.steps(4);
+    let plane = find(&graph(&mut u), NodeKind::Picture3D).id;
+    assert_eq!(u.app().comp.picked, [plane]);
+    let join = find(&graph(&mut u), NodeKind::Merge3D).id;
+    u.app().comp.shown = Some(join);
+    viewed(&mut u, join);
+    let before = u.app().comp.looking.orbit;
+    let mid = u.h.get_by_label("Node viewer").rect().left_top() + vec2(30.0, 30.0);
+    u.drag(mid, mid + vec2(40.0, 10.0));
+    assert!(u.app().comp.looking.orbit.yaw < before.yaw - 5.0);
+    let end = graph(&mut u).last().unwrap();
+    u.app().comp.shown = Some(end);
+    let pic = viewed(&mut u, end);
+    assert!(pic.data.chunks_exact(4).any(|p| p[0].abs_diff(p[2]) > 60), "the plane shows the picture");
+    // What leaves the graph is what the timeline shows.
+    u.app().comp.shown = None;
+    u.steps(4);
+    u.h.get_by_label("Edit page").click();
+    u.steps(4);
+    assert!(u.app().comp.maker.is_none());
 }
 
 #[test]
