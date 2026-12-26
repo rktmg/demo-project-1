@@ -585,7 +585,7 @@ fn qualifier(app: &mut App, ui: &mut Ui, t: &Target, node: &GradeNode) {
             app.color.picking = !app.color.picking;
         }
         let key = app.color.show;
-        if ui.selectable_label(key == Some(Show::Selection), tr("Highlight")).on_hover_text("Shift+H").clicked() {
+        if ui.selectable_label(key == Some(Show::Selection), tr("Highlight")).on_hover_text(tr("Shift+H")).clicked() {
             app.color.show = if key == Some(Show::Selection) { None } else { Some(Show::Selection) };
         }
         if ui.selectable_label(key == Some(Show::Key), tr("Black / White")).clicked() {

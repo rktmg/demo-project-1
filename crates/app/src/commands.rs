@@ -71,7 +71,7 @@ pub static ALL: &[Command] = commands! {
         a.drag = None;
         a.doc.undo();
     };
-    "redo" "Redo" [repeats] => |a| drop(a.doc.redo());
+    "redo" "Redo" [repeats] => |a| _ = a.doc.redo();
     "cut" "Cut" [if sel] => |a| a.copy(true);
     "copy" "Copy" [if sel] => |a| a.copy(false);
     "paste" "Paste" [if board] => |a| a.paste(false);
@@ -79,7 +79,7 @@ pub static ALL: &[Command] = commands! {
     "paste-attributes" "Paste Attributes" [if |a| board(a) && sel(a)] => |a| a.paste_attributes();
     "delete" "Delete (leave gap)" => |a| a.delete(false);
     "ripple-delete" "Ripple Delete" => |a| a.delete(true);
-    "delete-gaps" "Delete Gaps" => |a| drop(a.edit("Delete Gaps", |t| t.delete_gaps()));
+    "delete-gaps" "Delete Gaps" => |a| _ = a.edit("Delete Gaps", |t| t.delete_gaps());
     "select-all" "Select All" => |a| a.select_all();
     "select-none" "Select Nothing" => |a| a.pick = Pick::None;
     "select-forward" "Select Clips Forward" => |a| a.select_from_playhead(true);
@@ -110,13 +110,13 @@ pub static ALL: &[Command] = commands! {
     "replace" "Replace" => |a| a.source_edit(SourceEdit::Replace);
     "place-on-top" "Place on Top" => |a| a.source_edit(SourceEdit::PlaceOnTop);
     "append" "Append at End" => |a| a.source_edit(SourceEdit::Append);
-    "add-video-track" "Add Video Track" => |a| drop(a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Video, None))));
-    "add-audio-track" "Add Audio Track" => |a| drop(a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Audio, None))));
-    "add-subtitle-track" "Add Subtitle Track" => |a| drop(a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Subtitle, None))));
-    "delete-empty-tracks" "Delete Empty Tracks" => |a| drop(a.edit("Delete Empty Tracks", |t| {
+    "add-video-track" "Add Video Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Video, None)));
+    "add-audio-track" "Add Audio Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Audio, None)));
+    "add-subtitle-track" "Add Subtitle Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Subtitle, None)));
+    "delete-empty-tracks" "Delete Empty Tracks" => |a| _ = a.edit("Delete Empty Tracks", |t| {
         t.delete_empty_tracks();
         Ok(())
-    }));
+    });
     "new-timeline" "New Timeline" => |a| a.new_timeline();
     "duplicate-timeline" "Duplicate Timeline" => |a| a.duplicate_timeline();
     "delete-timeline" "Delete Timeline" [if |a| a.doc.project().timelines.len() > 1] => |a| a.delete_timeline();

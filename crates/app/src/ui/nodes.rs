@@ -188,7 +188,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             }
                         })
                     };
-                    item(ui, "Duplicate Node", true, whole("Duplicate Node", |g, i| drop(g.duplicate(i))));
+                    item(ui, "Duplicate Node", true, whole("Duplicate Node", |g, i| _ = g.duplicate(i)));
                     item(ui, "Move Earlier", i > 0, whole("Move Node", |g, i| g.swap(i, i - 1)));
                     item(ui, "Move Later", i + 1 < grade.nodes.len(), whole("Move Node", |g, i| g.swap(i, i + 1)));
                     item(ui, "Reset Node", true, whole("Reset Node", |g, i| {

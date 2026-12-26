@@ -608,7 +608,9 @@ fn gizmo(app: &mut App, ui: &mut Ui, r: Rect, c: &Comp, view: Id, chosen: Option
             let q: Vec<Pos2> = [(-x, y), (x, y), (x, -y), (-x, -y)].iter().filter_map(|(x, y)| on(own.point([*x, *y, -far]))).collect();
             if q.len() == 4 {
                 p.add(Shape::closed_line(q.clone(), Stroke::new(1.3, color)));
-                q.iter().for_each(|q| drop(p.line_segment([at, *q], Stroke::new(1.0, color))));
+                for q in &q {
+                    p.line_segment([at, *q], Stroke::new(1.0, color));
+                }
             }
         } else {
             p.circle_stroke(at, 5.0, Stroke::new(1.5, color));

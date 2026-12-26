@@ -306,8 +306,8 @@ pub fn font_fields(app: &mut App, ui: &mut Ui, t: &mut Title) {
                 ui.selectable_value(&mut t.font, f.clone(), f);
             }
         }).response.named("Font");
-        ui.toggle_value(&mut t.bold, RichText::new("B").strong());
-        ui.toggle_value(&mut t.italic, RichText::new("I").italics());
+        ui.toggle_value(&mut t.bold, RichText::new(tr("B")).strong());
+        ui.toggle_value(&mut t.italic, RichText::new(tr("I")).italics());
     });
 }
 

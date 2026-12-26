@@ -112,6 +112,13 @@ fn opening() -> Comp {
             n.values[i].base = *v;
         }
     };
+    let tint = |c: &mut Comp, id: Id, label: &str, rgb: [f64; 3]| {
+        let n = c.node_mut(id).unwrap();
+        let i = n.index_of(label).unwrap();
+        for (k, v) in rgb.iter().enumerate() {
+            n.values[i + k].base = *v;
+        }
+    };
     let keys = |c: &mut Comp, id: Id, label: &str, list: &[(i64, f64)]| {
         let n = c.node_mut(id).unwrap();
         let i = n.index_of(label).unwrap();
@@ -127,13 +134,16 @@ fn opening() -> Comp {
     let over = c.add(NodeKind::Merge, 340.0, 0.0);
     let title = c.add(NodeKind::Text3D, 340.0, 170.0);
     c.node_mut(title).unwrap().title = Some(Box::new(Title { text: "YamAarCut".into(), bold: true, ..Title::default() }));
-    set(&mut c, title, &[("Depth", 0.3), ("Size", 0.95), ("Color", 0.98), ("Side Color", 0.85), ("Shine", 0.7)]);
+    set(&mut c, title, &[("Depth", 0.3), ("Size", 0.95), ("Shine", 0.5)]);
     let torus = c.add(NodeKind::Shape3D, 340.0, 230.0);
-    set(&mut c, torus, &[("Shape", 5.0), ("Size", 3.0), ("Height", 0.35), ("Rotate X", 78.0), ("Z", -0.6), ("Color", 0.95), ("Shine", 0.8)]);
+    set(&mut c, torus, &[("Shape", 5.0), ("Size", 3.0), ("Height", 0.35), ("Rotate X", 78.0), ("Z", -0.6), ("Shine", 0.6)]);
+    tint(&mut c, title, "Color", [0.93, 0.95, 1.0]);
+    tint(&mut c, title, "Side Color", [0.20, 0.42, 0.75]);
+    tint(&mut c, torus, "Color", [0.95, 0.55, 0.16]);
     let light = c.add(NodeKind::PointLight, 340.0, 290.0);
-    set(&mut c, light, &[("X", -2.0), ("Y", 2.5), ("Z", 3.0), ("Intensity", 1.1)]);
+    set(&mut c, light, &[("X", -2.0), ("Y", 2.5), ("Z", 3.0), ("Intensity", 0.7)]);
     let soft = c.add(NodeKind::AmbientLight, 340.0, 350.0);
-    set(&mut c, soft, &[("Intensity", 0.3)]);
+    set(&mut c, soft, &[("Intensity", 0.25)]);
     let camera = c.add(NodeKind::Camera3D, 340.0, 410.0);
     set(&mut c, camera, &[("Look at Target", 1.0), ("Y", 0.35), ("Z", 2.7)]);
     keys(&mut c, camera, "X", &[(0, -2.2), (110, 1.0)]);

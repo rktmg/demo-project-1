@@ -1806,8 +1806,11 @@ impl App {
         let shown = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let (store, engines, p, active) = (self.store.clone(), self.engines.clone(), p.clone(), p.active);
         self.run_job(shown, path, Lane::Export, move |c| {
-            yc_render::export(&p, active, &s, &store, &engines.get(), &c.cancel, |Progress { done, total }| c.progress(done, total))
+            let r = yc_render::export(&p, active, &s, &store, &engines.get(), &c.cancel, |Progress { done, total }| c.progress(done, total))
                 .map_err(|e: ExportError| e.to_string())?;
+            if r.loudness > -70.0 {
+                c.note(format!("{:.1} LUFS, peak {:.1} dBTP", r.loudness, r.peak));
+            }
             Ok(Box::new(|_| ()))
         });
     }

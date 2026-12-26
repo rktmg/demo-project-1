@@ -49,26 +49,14 @@ pub enum Icon {
     Target,
     Drop,
     Camera,
-    Grid,
-    List,
     Star,
     Gear,
-    Search,
     Folder,
     Full,
-    Mic,
-    Record,
     Text,
     Node,
-    Speaker,
-    Wave,
-    Up,
-    Down,
-    Copy,
-    Save,
     Cube,
     Split,
-    Bars,
 }
 
 fn line(p: &egui::Painter, pts: &[Pos2], c: Color32, w: f32) {
@@ -257,19 +245,6 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
             path(&[(2.4, 5.0), (5.4, 5.0), (6.4, 3.4), (9.6, 3.4), (10.6, 5.0), (13.6, 5.0), (13.6, 12.6), (2.4, 12.6), (2.4, 4.4)]);
             arc(8.0, 8.6, 2.3, 0.0, 360.0);
         }
-        Icon::Grid => {
-            for x in [3.0, 9.0] {
-                for y in [3.0, 9.0] {
-                    bar(x, y, 4.2, 4.2);
-                }
-            }
-        }
-        Icon::List => {
-            for y in [3.4, 7.2, 11.0] {
-                bar(2.6, y, 1.8, 1.7);
-                bar(5.8, y, 7.6, 1.7);
-            }
-        }
         Icon::Star => {
             let v: Vec<Pos2> = (0..10)
                 .map(|i| {
@@ -289,10 +264,6 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
                 path(&[(8.0 + 4.0 * a.cos(), 8.0 + 4.0 * a.sin()), (8.0 + 6.0 * a.cos(), 8.0 + 6.0 * a.sin())]);
             }
         }
-        Icon::Search => {
-            arc(7.0, 7.0, 4.0, 0.0, 360.0);
-            path(&[(10.0, 10.0), (13.6, 13.6)]);
-        }
         Icon::Folder => path(&[(2.4, 12.6), (2.4, 4.0), (6.4, 4.0), (7.6, 5.6), (13.6, 5.6), (13.6, 12.6), (2.0, 12.6)]),
         Icon::Full => {
             path(&[(2.6, 6.0), (2.6, 2.6), (6.0, 2.6)]);
@@ -300,12 +271,6 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
             path(&[(13.4, 10.0), (13.4, 13.4), (10.0, 13.4)]);
             path(&[(6.0, 13.4), (2.6, 13.4), (2.6, 10.0)]);
         }
-        Icon::Mic => {
-            bar(6.4, 2.2, 3.2, 7.0);
-            arc(8.0, 7.6, 4.2, 0.0, 180.0);
-            path(&[(8.0, 11.8), (8.0, 14.0)]);
-        }
-        Icon::Record => drop(p.circle_filled(at(8.0, 8.0), 4.6 * s, c)),
         Icon::Text => {
             path(&[(3.4, 5.0), (3.4, 3.2), (12.6, 3.2), (12.6, 5.0)]);
             path(&[(8.0, 3.2), (8.0, 13.0)]);
@@ -316,27 +281,6 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
             path(&[(7.0, 8.0), (10.0, 8.0)]);
             path(&[(10.0, 6.0), (14.0, 6.0), (14.0, 10.0), (10.0, 10.0), (10.0, 5.6)]);
         }
-        Icon::Speaker => {
-            p.add(Shape::convex_polygon(vec![at(2.6, 6.2), at(5.0, 6.2), at(8.4, 3.0), at(8.4, 13.0), at(5.0, 9.8), at(2.6, 9.8)], c, Stroke::NONE));
-            arc(8.4, 8.0, 3.0, -50.0, 50.0);
-            arc(8.4, 8.0, 5.4, -50.0, 50.0);
-        }
-        Icon::Wave => {
-            for (x, h) in [(2.6, 3.0), (5.0, 8.0), (7.4, 5.0), (9.8, 10.0), (12.2, 4.0)] {
-                bar(x, 8.0 - h / 2.0, 1.5, h);
-            }
-        }
-        Icon::Up => path(&[(3.5, 10.0), (8.0, 5.5), (12.5, 10.0)]),
-        Icon::Down => path(&[(3.5, 6.0), (8.0, 10.5), (12.5, 6.0)]),
-        Icon::Copy => {
-            path(&[(5.6, 5.6), (13.0, 5.6), (13.0, 13.4), (5.6, 13.4), (5.6, 5.0)]);
-            path(&[(10.4, 5.4), (10.4, 2.6), (3.0, 2.6), (3.0, 10.4), (5.4, 10.4)]);
-        }
-        Icon::Save => {
-            path(&[(3.0, 3.0), (11.0, 3.0), (13.0, 5.0), (13.0, 13.0), (3.0, 13.0), (3.0, 2.4)]);
-            bar(5.6, 9.0, 4.8, 4.0);
-            bar(6.0, 3.0, 4.0, 2.6);
-        }
         Icon::Cube => {
             path(&[(8.0, 2.4), (13.0, 5.0), (13.0, 11.0), (8.0, 13.6), (3.0, 11.0), (3.0, 5.0), (8.0, 2.4)]);
             path(&[(3.0, 5.0), (8.0, 7.8), (13.0, 5.0)]);
@@ -345,11 +289,6 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
         Icon::Split => {
             path(&[(3.0, 3.6), (13.0, 3.6), (13.0, 12.4), (3.0, 12.4), (3.0, 3.0)]);
             bar(3.0, 3.6, 5.0, 8.8);
-        }
-        Icon::Bars => {
-            for (i, y) in [4.0, 7.2, 10.4].into_iter().enumerate() {
-                bar(3.0, y, [10.0, 6.0, 8.0][i], 1.6);
-            }
         }
     }
 }
@@ -507,7 +446,7 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
         } else {
             ui.painter().add(Shape::closed_line(d, Stroke::new(1.2, color)));
         }
-        let resp = resp.on_hover_text("Add or remove a keyframe at the playhead. Right-click for the kind of movement.");
+        let resp = resp.on_hover_text(tr("Add or remove a keyframe at the playhead. Right-click for the kind of movement."));
         if resp.clicked() && row.frame.is_some() {
             out.toggle_key = true;
         }

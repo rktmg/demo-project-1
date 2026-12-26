@@ -3,6 +3,7 @@
 
 use super::widgets::*;
 use crate::app::*;
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Ui};
 use yc_core::edit::SourceEdit;
@@ -24,11 +25,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     });
     egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            if !app.library_open && ui.button("Import…").on_hover_text("Ctrl+I, or drop files on the window").clicked() {
+            if !app.library_open && ui.button(tr("Import…")).on_hover_text(tr("Ctrl+I, or drop files on the window")).clicked() {
                 app.import_dialog();
             }
             let w = ui.available_width();
-            ui.add(egui::TextEdit::singleline(&mut app.search).hint_text("Search").desired_width(w)).named("Search");
+            ui.add(egui::TextEdit::singleline(&mut app.search).hint_text(tr("Search")).desired_width(w)).named("Search");
         });
         ui.add_space(2.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -65,7 +66,7 @@ fn media(app: &mut App, ui: &mut Ui) {
     if project.media.is_empty() {
         ui.add_space(30.0);
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new("Drop files here to import them").color(th().dim));
+            ui.label(egui::RichText::new(tr("Drop files here to import them")).color(th().dim));
         });
         return;
     }
@@ -127,10 +128,10 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
     if m.kind != MediaKind::Image {
         let s = m.duration_us / 1_000_000;
         let text = format!("{}:{:02}", s / 60, s % 60);
-        let g = p.layout_no_wrap(text, FontId::proportional(10.0), th().bright);
+        let g = p.layout_no_wrap(text, FontId::proportional(10.0), Color32::WHITE);
         let b = Rect::from_min_size(pic.max - g.size() - vec2(7.0, 4.0), g.size() + vec2(5.0, 2.0));
         p.rect_filled(b, 2.0, Color32::from_black_alpha(170));
-        p.galley(b.min + vec2(2.5, 1.0), g, th().bright);
+        p.galley(b.min + vec2(2.5, 1.0), g, Color32::WHITE);
     }
     let g = fit_text(&p, &m.name, FontId::proportional(11.0), th().text, size.x - 8.0);
     p.galley(pos2(r.center().x - g.size().x / 2.0, pic.max.y + 5.0), g, th().text);
@@ -168,15 +169,15 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
             app.pool_pick = vec![m.id];
         }
         let picked: Vec<_> = app.pool_pick.iter().map(|i| (*i, None)).collect();
-        if ui.button("Open in Source Viewer").clicked() {
+        if ui.button(tr("Open in Source Viewer")).clicked() {
             app.load_source(m.id);
             ui.close();
         }
-        if ui.button("Append to Timeline").clicked() {
+        if ui.button(tr("Append to Timeline")).clicked() {
             app.place(picked.clone(), SourceEdit::Append, None);
             ui.close();
         }
-        if ui.button("Insert at Playhead").clicked() {
+        if ui.button(tr("Insert at Playhead")).clicked() {
             app.place(picked.clone(), SourceEdit::Insert, None);
             ui.close();
         }
@@ -184,15 +185,15 @@ fn card(app: &mut App, ui: &mut Ui, m: &MediaItem, size: egui::Vec2) {
         for id in ["multicam", "proxies", "forget-proxies"] {
             super::top::entry(app, ui, id);
         }
-        if ui.button("Rename…").clicked() {
+        if ui.button(tr("Rename…")).clicked() {
             app.dialog = Some(Dialog::Rename(Renaming::Media(m.id), m.name.clone()));
             ui.close();
         }
-        if ui.button("Relink…").clicked() {
+        if ui.button(tr("Relink…")).clicked() {
             app.relink_dialog(m.id);
             ui.close();
         }
-        if ui.button("Remove from Pool").clicked() {
+        if ui.button(tr("Remove from Pool")).clicked() {
             let ids = app.pool_pick.clone();
             if ids.iter().any(|i| app.doc.project().is_media_used(*i)) {
                 app.complain("This media is used in a timeline. Delete its clips first.");
@@ -239,7 +240,7 @@ fn library(app: &mut App, ui: &mut Ui) {
                 };
                 ui.painter().rect_filled(mark, 2.0, c);
                 label_at(ui.painter(), pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, i.label(), 12.5, th().text);
-                let resp = resp.on_hover_text("Double-click to use it, or drag it to the timeline");
+                let resp = resp.on_hover_text(tr("Double-click to use it, or drag it to the timeline"));
                 if resp.double_clicked() {
                     app.add_library(i);
                 }

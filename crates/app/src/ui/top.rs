@@ -163,7 +163,7 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
         if on {
             ui.painter().hline(r.x_range(), r.top() + 1.0, egui::Stroke::new(2.0, th().accent));
         }
-        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, name, 13.0, if on { th().bright } else { th().dim });
+        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, tr(name), 13.0, if on { th().bright } else { th().dim });
         if resp.clicked() {
             app.page = page;
             app.viewer = Viewer::Timeline;

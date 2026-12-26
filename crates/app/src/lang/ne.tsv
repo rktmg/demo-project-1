@@ -1,2 +1,689 @@
 Edit	सम्पादन
 Color	रङ
+New Project	नयाँ परियोजना
+Open Project…	परियोजना खोल्नुहोस्…
+Save	सुरक्षित गर्नुहोस्
+Save As…	यस नाममा सुरक्षित…
+Import Media…	मिडिया ल्याउनुहोस्…
+Save Frame as PNG…	फ्रेम PNG मा सुरक्षित…
+Project Settings…	परियोजना सेटिङ…
+Keyboard Shortcuts	किबोर्ड सर्टकट
+About	बारेमा
+Quit	बन्द गर्नुहोस्
+Undo	पूर्ववत्
+Redo	फेरि गर्नुहोस्
+Cut	कट
+Copy	प्रतिलिपि
+Paste	टाँस्नुहोस्
+Paste Insert	बीचमा घुसाएर टाँस्नुहोस्
+Paste Attributes	गुणहरू टाँस्नुहोस्
+Delete (leave gap)	मेटाउनुहोस् (खाली ठाउँ राखेर)
+Ripple Delete	मेटाएर खाली ठाउँ बन्द
+Delete Gaps	खाली ठाउँ मेटाउनुहोस्
+Select All	सबै छान्नुहोस्
+Select Nothing	छनोट हटाउनुहोस्
+Select Clips Forward	अगाडिका क्लिप छान्नुहोस्
+Select Clips Backward	पछाडिका क्लिप छान्नुहोस्
+Split at Playhead	प्लेहेडमा टुक्र्याउनुहोस्
+Join Clips	क्लिप जोड्नुहोस्
+Trim Start to Playhead	सुरु प्लेहेडसम्म छाँट्नुहोस्
+Trim End to Playhead	अन्त्य प्लेहेडसम्म छाँट्नुहोस्
+Ripple Trim Start to Playhead	सुरु छाँटेर बाँकी सार्नुहोस्
+Ripple Trim End to Playhead	अन्त्य छाँटेर बाँकी सार्नुहोस्
+Extend Edit to Playhead	कट प्लेहेडसम्म तन्काउनुहोस्
+Change Speed…	गति बदल्नुहोस्…
+Add Cross Dissolve	क्रस डिजल्भ थप्नुहोस्
+Enable / Disable	चालु / बन्द
+Link / Unlink	जोड्नुहोस् / छुटाउनुहोस्
+Move Clip One Track Up	क्लिप एक ट्र्याक माथि
+Move Clip One Track Down	क्लिप एक ट्र्याक तल
+Nudge One Frame Left	एक फ्रेम बायाँ सार्नुहोस्
+Nudge One Frame Right	एक फ्रेम दायाँ सार्नुहोस्
+Nudge Five Frames Left	पाँच फ्रेम बायाँ सार्नुहोस्
+Nudge Five Frames Right	पाँच फ्रेम दायाँ सार्नुहोस्
+Select Nearest Edit Point	नजिकको कट छान्नुहोस्
+Change Trim Side	छाँट्ने छेउ बदल्नुहोस्
+Insert	घुसाउनुहोस्
+Overwrite	माथिबाट लेख्नुहोस्
+Replace	साट्नुहोस्
+Place on Top	माथि राख्नुहोस्
+Append at End	अन्त्यमा थप्नुहोस्
+Add Video Track	भिडियो ट्र्याक थप्नुहोस्
+Add Audio Track	अडियो ट्र्याक थप्नुहोस्
+Add Subtitle Track	उपशीर्षक ट्र्याक थप्नुहोस्
+Delete Empty Tracks	खाली ट्र्याक मेटाउनुहोस्
+New Timeline	नयाँ टाइमलाइन
+Duplicate Timeline	टाइमलाइनको प्रतिलिपि
+Delete Timeline	टाइमलाइन मेटाउनुहोस्
+New Compound Clip	नयाँ संयुक्त क्लिप
+Decompose in Place	यहीँ फुटाउनुहोस्
+Open in Timeline	टाइमलाइनमा खोल्नुहोस्
+Back to the Timeline Above	माथिल्लो टाइमलाइनमा फर्कनुहोस्
+New Multicam Clip…	नयाँ मल्टिक्याम क्लिप…
+Show Cameras in the Viewer	भ्युअरमा क्यामेराहरू देखाउनुहोस्
+Line Up by Sound	आवाजले मिलाउनुहोस्
+Find Cuts in the Clip	क्लिपभित्रका कट खोज्नुहोस्
+Stabilize	स्थिर बनाउनुहोस्
+Freeze Frame	फ्रेम रोक्नुहोस्
+Create Proxies	प्रोक्सी बनाउनुहोस्
+Add Caption	क्याप्सन थप्नुहोस्
+Split Caption at Playhead	प्लेहेडमा क्याप्सन टुक्र्याउनुहोस्
+Import Subtitles…	उपशीर्षक ल्याउनुहोस्…
+Export Subtitles…	उपशीर्षक निकाल्नुहोस्…
+Import Timeline…	टाइमलाइन ल्याउनुहोस्…
+Export Timeline…	टाइमलाइन निकाल्नुहोस्…
+Record Voice-over	आवाज रेकर्ड गर्नुहोस्
+Mark In	सुरु चिन्ह
+Mark Out	अन्त्य चिन्ह
+Mark Clip	क्लिपभरि चिन्ह
+Clear In	सुरु चिन्ह हटाउनुहोस्
+Clear Out	अन्त्य चिन्ह हटाउनुहोस्
+Clear In and Out	दुवै चिन्ह हटाउनुहोस्
+Go to In	सुरु चिन्हमा जानुहोस्
+Go to Out	अन्त्य चिन्हमा जानुहोस्
+Add / Remove Marker	मार्कर थप्नुहोस् / हटाउनुहोस्
+Edit Marker…	मार्कर सम्पादन…
+Next Marker	अर्को मार्कर
+Previous Marker	अघिल्लो मार्कर
+Play / Pause	बजाउनुहोस् / रोक्नुहोस्
+Play Backwards	उल्टो बजाउनुहोस्
+Stop	रोक्नुहोस्
+Play Forward, Faster	अगाडि, झन् छिटो
+Play Backwards, Faster	पछाडि, झन् छिटो
+Play In to Out	चिन्हबीच बजाउनुहोस्
+Loop	दोहोर्‍याउनुहोस्
+One Frame Back	एक फ्रेम पछाडि
+One Frame Forward	एक फ्रेम अगाडि
+One Second Back	एक सेकेन्ड पछाडि
+One Second Forward	एक सेकेन्ड अगाडि
+Previous Cut	अघिल्लो कट
+Next Cut	अर्को कट
+Go to Start	सुरुमा जानुहोस्
+Go to End	अन्त्यमा जानुहोस्
+Selection Tool	छनोट औजार
+Trim Tool	छाँट्ने औजार
+Blade Tool	काट्ने औजार
+Snapping	टाँसिने
+Linked Selection	जोडिएको छनोट
+Zoom In	ठूलो पार्नुहोस्
+Zoom Out	सानो पार्नुहोस्
+Zoom to Fit	पूरै देखाउनुहोस्
+Full Screen Picture	पूरा स्क्रिनमा चित्र
+Edit Index	कट सूची
+Safe Areas	सुरक्षित क्षेत्र
+Preferences…	प्राथमिकता…
+Find a Command…	आदेश खोज्नुहोस्…
+Remove Proxies	प्रोक्सी हटाउनुहोस्
+Keyframes	किफ्रेम
+Add Serial Node	क्रमिक नोड थप्नुहोस्
+Add Parallel Node	समानान्तर नोड थप्नुहोस्
+Add Layer Node	तह नोड थप्नुहोस्
+Switch the Node On or Off	नोड चालु वा बन्द
+Delete the Node	नोड मेटाउनुहोस्
+Bypass All Grades	सबै ग्रेड बन्द
+Show the Selection of the Node	नोडको छनोट देखाउनुहोस्
+Grab Still	स्थिर चित्र लिनुहोस्
+Add a Node…	नोड थप्नुहोस्…
+Keep the Node in the Viewer	नोड भ्युअरमा राख्नुहोस्
+Switch the Nodes On or Off	नोडहरू चालु वा बन्द
+Rename the Node	नोडको नाम बदल्नुहोस्
+Duplicate the Nodes	नोडहरूको प्रतिलिपि
+Delete the Nodes	नोडहरू मेटाउनुहोस्
+Show the Whole Graph	पूरै ग्राफ देखाउनुहोस्
+Media	मिडिया
+Composite	कम्पोजिट
+Audio	अडियो
+Deliver	निर्यात
+No clip under the playhead	प्लेहेडमुनि क्लिप छैन
+Log	लग
+Primary	प्राथमिक
+Add or Remove Keyframe	किफ्रेम थप्नुहोस् वा हटाउनुहोस्
+Reset	पहिलेजस्तै
+Drag the line to bend it, right-click a point to remove it	रेखा तानेर बङ्ग्याउनुहोस्, बिन्दु हटाउन दायाँ क्लिक
+On	चालु
+Highlight	देखाउनुहोस्
+Black / White	कालो / सेतो
+Invert	उल्टाउनुहोस्
+Click a color in the viewer. Shift adds to the range, Alt takes away.	भ्युअरमा रङ क्लिक गर्नुहोस्। Shift ले थप्छ, Alt ले घटाउँछ।
+Work on what lies outside	बाहिरको भागमा काम गर्नुहोस्
+None	कुनै पनि होइन
+Choose…	छान्नुहोस्…
+Remove	हटाउनुहोस्
+Save Grade as LUT…	ग्रेड LUT मा सुरक्षित…
+Writes the colors of the whole grade as a .cube file. Windows, keys and blurs are left out.	पूरै ग्रेडका रङ .cube फाइलमा लेख्छ। विन्डो, कि र ब्लर समावेश हुँदैनन्।
+Copy Grade	ग्रेड प्रतिलिपि
+Paste Grade	ग्रेड टाँस्नुहोस्
+Reset Grade	ग्रेड पहिलेजस्तै
+Label	लेबल
+Wiring	जडान
+Mode	तरिका
+Selection	छनोट
+Strength	मात्रा
+Scopes	स्कोप
+Curves	वक्र
+Hue Curves	रङका वक्र
+Qualifier	रङ छनोट
+Power Windows	पावर विन्डो
+Tracker	ट्र्याकर
+Blur and Detail	ब्लर र विवरण
+Node and LUT	नोड र LUT
+Reset the curve	वक्र पहिलेजस्तै
+Pick a color in the viewer	भ्युअरबाट रङ लिनुहोस्
+Blur	ब्लर
+Sharpen	तीखो
+Midtone Detail	मध्य टोन विवरण
+Key Output	कि आउटपुट
+Contrast	कन्ट्रास्ट
+Pivot	केन्द्रबिन्दु
+Low Range	तल्लो सीमा
+High Range	माथिल्लो सीमा
+Saturation	रङको गाढापन
+Hue	रङ
+Color Boost	रङ बढाउने
+Temp	तापक्रम
+Tint	टिन्ट
+Mid Detail	मध्य विवरण
+Shadows	छाया
+Highlights	उज्यालो भाग
+Search nodes	नोड खोज्नुहोस्
+3D Scene	थ्रीडी दृश्य
+The picture on a plane in space, with a camera and a light	क्यामेरा र बत्तीसहित अन्तरिक्षको पातामा चित्र
+Search	खोज्नुहोस्
+Double-click to add it behind the chosen node, or drag it into the graph	छानिएको नोडपछि थप्न दुई पटक क्लिक, वा ग्राफमा तान्नुहोस्
+nodes selected	नोड छानिए
+Drag points in the viewer. Alt+click on the line adds one, right-click removes it, double-click rounds it.	भ्युअरमा बिन्दु तान्नुहोस्। रेखामा Alt+क्लिकले थप्छ, दायाँ क्लिकले हटाउँछ, दुई क्लिकले गोलो पार्छ।
+Choose a clip	क्लिप छान्नुहोस्
+Import a file into the Media Pool first.	पहिले मिडिया पुलमा फाइल ल्याउनुहोस्।
+strokes	कोराइ
+Remove Last	अन्तिम हटाउनुहोस्
+Remove All	सबै हटाउनुहोस्
+Clear Track	ट्र्याक मेटाउनुहोस्
+Frames	फ्रेम
+Put the box in the viewer on something with detail, then track it. The foreground follows it.	भ्युअरको बाकस विवरण भएको ठाउँमा राखेर ट्र्याक गर्नुहोस्। अगाडिको चित्र त्यसैसँग चल्छ।
+Connect the picture to follow to the first input.	पछ्याउने चित्र पहिलो इनपुटमा जोड्नुहोस्।
+Nodes	नोड
+Inspector	इन्स्पेक्टर
+Text	पाठ
+Settings	सेटिङ
+Clip	क्लिप
+Brush	ब्रस
+All nodes (Shift+Space)	सबै नोड (Shift+Space)
+Show the whole graph (F)	पूरै ग्राफ देखाउनुहोस् (F)
+Remove the graph from the clip	क्लिपबाट ग्राफ हटाउनुहोस्
+Switch the node on or off (Ctrl+P)	नोड चालु वा बन्द (Ctrl+P)
+Keyframe the shape	आकारको किफ्रेम
+Track backward	पछाडि ट्र्याक
+Track in both directions	दुवैतिर ट्र्याक
+Track forward	अगाडि ट्र्याक
+Size	आकार
+Softness	नरमपन
+This frame only	यो फ्रेम मात्र
+Select a node to see its settings	सेटिङ हेर्न नोड छान्नुहोस्
+0 = by quality	० = गुणस्तरअनुसार
+On the graphics card	ग्राफिक्स कार्डमा
+One for each clip of the first track	पहिलो ट्र्याकको हरेक क्लिपको एउटा
+Whole timeline	पूरै टाइमलाइन
+In to out	सुरुदेखि अन्त्य चिन्हसम्म
+Export	निकाल्नुहोस्
+Clear finished	सकिएका हटाउनुहोस्
+Nothing exported yet	अहिलेसम्म केही निकालिएको छैन
+Cancel	रद्द
+Export Settings	निर्यात सेटिङ
+Exports	निर्यातहरू
+File name	फाइलको नाम
+Folder	फोल्डर
+Format	ढाँचा
+Quality	गुणस्तर
+Resolution	रिजोल्युसन
+Data Rate	डाटा दर
+Encoder	इन्कोडर
+Subtitles	उपशीर्षक
+Loudness	आवाजको स्तर
+Files	फाइल
+Range	दायरा
+Length	लम्बाइ
+OK	ठीक छ
+Save the changes?	परिवर्तन सुरक्षित गर्ने?
+Don’t Save	सुरक्षित नगर्नुहोस्
+Recover unsaved work?	सुरक्षित नभएको काम फर्काउने?
+The last session did not end normally. A copy of its unsaved project was kept.	पछिल्लो पटक कार्यक्रम राम्ररी बन्द भएन। सुरक्षित नभएको परियोजनाको प्रतिलिपि राखिएको छ।
+Recover	फर्काउनुहोस्
+Discard	त्याग्नुहोस्
+Change Clip Speed	क्लिपको गति बदल्नुहोस्
+Speed	गति
+Direction	दिशा
+Play backwards	उल्टो बजाउनुहोस्
+Timeline	टाइमलाइन
+Move later clips (ripple)	पछिका क्लिप सार्नुहोस्
+Change	बदल्नुहोस्
+Timeline Settings	टाइमलाइन सेटिङ
+Name	नाम
+Presets	तयार सेटिङ
+Frame rate	फ्रेम दर
+The frame rate is fixed once a timeline has clips.	क्लिप राखेपछि टाइमलाइनको फ्रेम दर बदलिँदैन।
+Apply	लागू गर्नुहोस्
+Marker	मार्कर
+Note	टिप्पणी
+Delete	मेटाउनुहोस्
+Rename	नाम बदल्नुहोस्
+New Multicam Clip	नयाँ मल्टिक्याम क्लिप
+Angle	कोण
+Line up by	केले मिलाउने
+The clip is put at the end of the timeline. Click a camera in the viewer to cut to it while playing.	क्लिप टाइमलाइनको अन्त्यमा राखिन्छ। बज्दै गर्दा भ्युअरको क्यामेरा क्लिक गरे त्यसमा काटिन्छ।
+Create	बनाउनुहोस्
+Preferences	प्राथमिकता
+Close	बन्द
+Swap	साट्नुहोस्
+Drag the green (start) and red (end) frames in the viewer	भ्युअरमा हरियो (सुरु) र रातो (अन्त्य) फ्रेम तान्नुहोस्
+Add Effect	इफेक्ट थप्नुहोस्
+Type the caption	क्याप्सन लेख्नुहोस्
+letters	अक्षर
+per second	प्रति सेकेन्ड
+Export…	निकाल्नुहोस्…
+Default font	सामान्य फन्ट
+frames	फ्रेम
+Dynamic Zoom	गतिशील जुम
+Stabilization	स्थिरीकरण
+Audio Effects	अडियो इफेक्ट
+Caption	क्याप्सन
+Look of the Track	ट्र्याकको रूप
+All Captions	सबै क्याप्सन
+Smoothness	चिल्लोपन
+Type	प्रकार
+In Between	बीचका फ्रेम
+Ease	सहजता
+Motion	चाल
+Pitch Follows	गतिसँगै स्वर बदलिने
+Lock Camera	क्यामेरा अडाउने
+Zoom to Fill	भर्न जुम
+Grab a still to keep a grade and compare with it	ग्रेड राख्न र तुलना गर्न स्थिर चित्र लिनुहोस्
+Double-click to use its grade, right-click for more	ग्रेड लगाउन दुई क्लिक, थपका लागि दायाँ क्लिक
+Apply Grade	ग्रेड लगाउनुहोस्
+Add its Nodes	यसका नोड थप्नुहोस्
+Compare in Viewer	भ्युअरमा तुलना
+Rename…	नाम बदल्नुहोस्…
+Double-click to add it as a node	नोडका रूपमा थप्न दुई क्लिक
+Add a folder with .cube files	.cube फाइल भएको फोल्डर थप्नुहोस्
+Double-click to put it on the chosen node	छानिएको नोडमा राख्न दुई क्लिक
+Remove Folder	फोल्डर हटाउनुहोस्
+Gallery	ग्यालरी
+LUTs	LUT हरू
+Looks	रूपहरू
+Grab a still (Ctrl+Alt+G)	स्थिर चित्र लिनुहोस् (Ctrl+Alt+G)
+Add a folder with LUTs	LUT फोल्डर थप्नुहोस्
+Stop comparing	तुलना रोक्नुहोस्
+Put the playhead over a clip to build its picture from nodes	नोडबाट चित्र बनाउन प्लेहेड क्लिपमाथि राख्नुहोस्
+That wire would close a circle	त्यो तारले चक्र बनाउँछ
+These two do not fit together: pictures, masks and 3D scenes have ports of their own	यी दुई मिल्दैनन्: चित्र, मास्क र थ्रीडी दृश्यका आफ्नै पोर्ट हुन्छन्
+Select a clip to see its settings	सेटिङ हेर्न क्लिप छान्नुहोस्
+Horizontal	तेर्सो
+Vertical	ठाडो
+No effects on this clip	यस क्लिपमा इफेक्ट छैन
+Apply later	पछि लगाउनुहोस्
+Apply earlier	पहिले लगाउनुहोस्
+Transition	ट्रान्जिसन
+Solid Color	एकै रङ
+Transform	रूपान्तरण
+Flip	पल्टाउनुहोस्
+Cropping	किनारा काट्ने
+Fades	फेड
+Keyframe	किफ्रेम
+Switch the effect on or off	इफेक्ट चालु वा बन्द
+Remove the effect	इफेक्ट हटाउनुहोस्
+Alignment	मिलान
+Reverse	उल्टो
+Effects	इफेक्ट
+Zoom X	जुम X
+Zoom Y	जुम Y
+Position X	स्थान X
+Position Y	स्थान Y
+Rotation	घुमाइ
+Anchor X	आधार X
+Anchor Y	आधार Y
+Left	बायाँ
+Right	दायाँ
+Top	माथि
+Bottom	तल
+Nothing moves yet. The diamond beside a value in the inspector sets its first keyframe.	अहिले केही चल्दैन। इन्स्पेक्टरमा मानसँगैको हीराले पहिलो किफ्रेम राख्छ।
+Keys	किहरू
+Frame	फ्रेम
+Value	मान
+Paste at Playhead	प्लेहेडमा टाँस्नुहोस्
+Delete the chosen keyframes	छानिएका किफ्रेम मेटाउनुहोस्
+Show the whole clip	पूरै क्लिप देखाउनुहोस्
+Next keyframe	अर्को किफ्रेम
+Previous keyframe	अघिल्लो किफ्रेम
+Playback	प्लेब्याक
+Marks	चिन्ह
+Editing	सम्पादन
+Compound, Multicam and Subtitles	संयुक्त, मल्टिक्याम र उपशीर्षक
+Tools and View	औजार र दृश्य
+Color Page	रङ पृष्ठ
+Compositing Page	कम्पोजिट पृष्ठ
+Add Bus	बस थप्नुहोस्
+A bus sums tracks, so they share a fader and effects	बसले ट्र्याकहरू जोड्छ, अनि तिनले एउटै फेडर र इफेक्ट बाँड्छन्
+Records the microphone onto the armed track, from the playhead on	प्लेहेडदेखि तयार ट्र्याकमा माइक्रोफोन रेकर्ड गर्छ
+Automation curves	स्वचालन वक्र
+Delete Bus	बस मेटाउनुहोस्
+Effect	इफेक्ट
+Pan: drag to move, double-click for the middle	प्यान: सार्न तान्नुहोस्, बीचमा ल्याउन दुई क्लिक
+Main	मुख्य
+Before the fader	फेडरअघि
+Send	पठाउने
+Integrated, since playing began	बज्न थालेदेखिको औसत
+Mixer	मिक्सर
+Cameras	क्यामेराहरू
+Sound too	आवाज पनि
+Switching the camera takes its sound along	क्यामेरा बदल्दा त्यसको आवाज पनि आउँछ
+No multicam clip under the playhead	प्लेहेडमुनि मल्टिक्याम क्लिप छैन
+Click: cut to this camera at the playhead. Alt+click: change the whole clip.	क्लिक: प्लेहेडमा यही क्यामेरामा काट्ने। Alt+क्लिक: पूरै क्लिप बदल्ने।
+Add	थप्नुहोस्
+Add a node behind the chosen one	छानिएको नोडपछि नोड थप्नुहोस्
+Grade everything at once	सबैमा एकैचोटि ग्रेड
+Switch all grades off (Shift+D)	सबै ग्रेड बन्द (Shift+D)
+Import…	ल्याउनुहोस्…
+Ctrl+I, or drop files on the window	Ctrl+I, वा विन्डोमा फाइल खसाल्नुहोस्
+Drop files here to import them	ल्याउन यहाँ फाइल खसाल्नुहोस्
+Open in Source Viewer	स्रोत भ्युअरमा खोल्नुहोस्
+Append to Timeline	टाइमलाइनको अन्त्यमा थप्नुहोस्
+Insert at Playhead	प्लेहेडमा घुसाउनुहोस्
+Relink…	फेरि जोड्नुहोस्…
+Remove from Pool	पुलबाट हटाउनुहोस्
+Double-click to use it, or drag it to the timeline	प्रयोग गर्न दुई क्लिक, वा टाइमलाइनमा तान्नुहोस्
+Media Pool	मिडिया पुल
+Library	सङ्ग्रह
+Default	सामान्य
+Plug-ins	प्लगइन
+This plug-in cannot be loaded. The sound goes through unchanged.	यो प्लगइन खुलेन। आवाज नबदलिई जान्छ।
+Click for the settings, the dot switches it on and off	सेटिङका लागि क्लिक, थोप्लोले चालु र बन्द गर्छ
+Move Up	माथि सार्नुहोस्
+Move Down	तल सार्नुहोस्
+Duplicate	प्रतिलिपि बनाउनुहोस्
+Listens to	यसलाई सुन्छ
+Own sound	आफ्नै आवाज
+Drag a band to move it, turn the wheel over it for its width, double-click for 0 dB	ब्यान्ड तानेर सार्नुहोस्, चौडाइका लागि ह्विल घुमाउनुहोस्, 0 dB का लागि दुई क्लिक
+Reduction	घटाइ
+frames, 0 = one second	फ्रेम, ० = एक सेकेन्ड
+Pictures	चित्र
+Waveforms	आवाजका तरङ्ग
+Make pictures on it	यसैमा चित्र बनाउने
+32 bits per channel	प्रति च्यानल ३२ बिट
+Make pictures ahead while nothing happens	केही नहुँदा अगाडिका चित्र बनाउने
+Safe areas	सुरक्षित क्षेत्र
+Use the graphics card to read films	फिल्म पढ्न ग्राफिक्स कार्ड प्रयोग गर्ने
+Use them in the viewer	भ्युअरमा प्रयोग गर्ने
+Of the system	प्रणालीको
+Heard while it is dragged	तान्दा सुनिने
+CLAP Plug-ins	CLAP प्लगइन
+None found in the usual folders.	सामान्य फोल्डरमा केही भेटिएन।
+Add Folder…	फोल्डर थप्नुहोस्…
+Look Again	फेरि खोज्नुहोस्
+What should be done?	के गर्ने?
+Language	भाषा
+Look	रूप
+Accent Color	मुख्य रङ
+Interface Size	इन्टरफेसको आकार
+Shortcuts	सर्टकट
+Save a Copy Every	प्रतिलिपि राख्ने अन्तर
+Length of Still Pictures	स्थिर चित्रको लम्बाइ
+Length of Transitions	ट्रान्जिसनको लम्बाइ
+Timeline Shows	टाइमलाइनमा देखिने
+Graphics Card	ग्राफिक्स कार्ड
+In Use	प्रयोगमा
+Memory for Pictures	चित्रका लागि मेमोरी
+Viewer	भ्युअर
+Decoding	डिकोडिङ
+Proxies	प्रोक्सी
+Height of Proxies	प्रोक्सीको उचाइ
+Microphone	माइक्रोफोन
+Playhead	प्लेहेड
+General	सामान्य
+Sound	आवाज
+Forget Own Shortcuts	आफ्ना सर्टकट बिर्सनुहोस्
+In Vim mode these keys work after Ctrl+\; press F1 there for the Vim keys.	Vim मोडमा यी कि Ctrl+\ पछि चल्छन्; Vim किका लागि F1 थिच्नुहोस्।
+Click a shortcut and press the new keys. Backspace clears it, Esc leaves it as it is.	सर्टकट क्लिक गरेर नयाँ कि थिच्नुहोस्। Backspace ले हटाउँछ, Esc ले जस्ताको तस्तै राख्छ।
+Press the keys…	कि थिच्नुहोस्…
+Remove Transition	ट्रान्जिसन हटाउनुहोस्
+Close Gap	खाली ठाउँ बन्द गर्नुहोस्
+Target track: source edits land here	लक्ष्य ट्र्याक: स्रोतका क्लिप यहाँ आउँछन्
+Add Track Above	माथि ट्र्याक थप्नुहोस्
+Add Track Below	तल ट्र्याक थप्नुहोस्
+Selection tool (A)	छनोट औजार (A)
+Trim tool (T): ripple, roll, slip and slide	छाँट्ने औजार (T)
+Blade tool (B)	काट्ने औजार (B)
+Insert (F9)	घुसाउनुहोस् (F9)
+Overwrite (F10)	माथिबाट लेख्नुहोस् (F10)
+Place on top (F12)	माथि राख्नुहोस् (F12)
+Snapping (N)	टाँसिने (N)
+Linked selection (Ctrl+Shift+L)	जोडिएको छनोट (Ctrl+Shift+L)
+Loop (Ctrl+/)	दोहोर्‍याउनुहोस् (Ctrl+/)
+Marker (M)	मार्कर (M)
+Zoom in (Ctrl+=)	ठूलो (Ctrl+=)
+Zoom out (Ctrl+−)	सानो (Ctrl+−)
+Zoom to fit (Shift+Z)	पूरै देखाउनुहोस् (Shift+Z)
+Sync lock: ripple edits on other tracks move this one	सिङ्क लक: अरू ट्र्याक सर्दा यो पनि सर्छ
+Auto select: commands at the playhead act on this track	स्वतः छनोट: प्लेहेडका आदेश यस ट्र्याकमा लाग्छन्
+File	फाइल
+Open Recent	हालैका खोल्नुहोस्
+Mark	चिन्ह
+View	दृश्य
+Clip Color	क्लिपको रङ
+Close the source viewer	स्रोत भ्युअर बन्द
+Go to start (Home)	सुरुमा (Home)
+One frame back (←)	एक फ्रेम पछाडि (←)
+Play backwards (J)	उल्टो बजाउनुहोस् (J)
+Pause (Space)	रोक्नुहोस् (Space)
+Play (Space)	बजाउनुहोस् (Space)
+One frame forward (→)	एक फ्रेम अगाडि (→)
+Go to end (End)	अन्त्यमा (End)
+Mark in (I)	सुरु चिन्ह (I)
+Mark out (O)	अन्त्य चिन्ह (O)
+Insert into the timeline (F9)	टाइमलाइनमा घुसाउनुहोस् (F9)
+Add or remove a keyframe at the playhead. Right-click for the kind of movement.	प्लेहेडमा किफ्रेम थप्नुहोस् वा हटाउनुहोस्। चालको प्रकारका लागि दायाँ क्लिक।
+A window limits the node to a part of the picture. Add one, then shape it in the viewer.	विन्डोले नोडलाई चित्रको एक भागमा सीमित गर्छ। थपेर भ्युअरमा आकार मिलाउनुहोस्।
+Add a window around what should be followed, then track it.	पछ्याउने कुराको वरिपरि विन्डो थपेर ट्र्याक गर्नुहोस्।
+Zoom	जुम
+The track of the window will show here.	विन्डोको ट्र्याक यहाँ देखिन्छ।
+Go there, correct the area and track on.	त्यहाँ गएर क्षेत्र मिलाई फेरि ट्र्याक गर्नुहोस्।
+Add a circle	वृत्त थप्नुहोस्
+Add a rectangle	आयत थप्नुहोस्
+Add a gradient	ग्रेडियन्ट थप्नुहोस्
+Add a drawn shape	कोरेको आकार थप्नुहोस्
+Switch the window on or off	विन्डो चालु वा बन्द
+Remove the window	विन्डो हटाउनुहोस्
+Copied	प्रतिलिपि भयो
+Radius	अर्धव्यास
+Amount	मात्रा
+Center	केन्द्र
+Position	स्थान
+Sharp Area	तीखो क्षेत्र
+Falloff	क्रमशः घट्ने
+Color Strength	रङको मात्रा
+Threshold	सीमा
+Source	स्रोत
+Brightness	उज्यालोपन
+Mix	मिसावट
+Red	रातो
+Green	हरियो
+Blue	निलो
+From	यसबाट
+To	यसमा
+Exposure	एक्सपोजर
+Low	तल्लो
+High	माथिल्लो
+Block Size	खण्डको आकार
+Levels	तहहरू
+Keep Color	रङ राख्ने
+Detail	विवरण
+Dot Size	थोप्लाको आकार
+Line Size	रेखाको आकार
+Glow	चमक
+Noise	नोइज
+Scratches	कोरिएका धर्सा
+Dust	धुलो
+Distance	दूरी
+Opacity	अपारदर्शिता
+Width	चौडाइ
+Height	उचाइ
+From the Middle	बीचबाट
+Side	छेउ
+Top Left	माथि बायाँ
+Top Right	माथि दायाँ
+Bottom Right	तल दायाँ
+Bottom Left	तल बायाँ
+Columns	स्तम्भ
+Rows	पङ्क्ति
+Mirror	ऐना
+Echoes	प्रतिध्वनि सङ्ख्या
+Shape	आकार
+Start	सुरु
+End	अन्त्य
+First	पहिलो
+Second	दोस्रो
+Line	रेखा
+Lines	रेखाहरू
+Background	पृष्ठभूमि
+Gaussian Blur	गाउसियन ब्लर
+Directional Blur	दिशात्मक ब्लर
+Zoom Blur	जुम ब्लर
+Lens Blur	लेन्स ब्लर
+Noise Reduction	नोइज घटाउने
+Light Rays	प्रकाशका किरण
+Lens Flare	लेन्स फ्लेयर
+Vignette	भिग्नेट
+Black and White	श्यामश्वेत
+Duotone	दुई रङ
+Color Replace	रङ साट्ने
+Mosaic	मोजाइक
+Film Grain	फिल्म ग्रेन
+Edge Detect	किनारा पत्ता लगाउने
+Pencil Sketch	पेन्सिल स्केच
+Drop Shadow	छाया पार्ने
+Outline	रूपरेखा
+Round Corners	गोला कुना
+Wave	छाल
+Camera Shake	क्यामेरा हल्लाइ
+Gradient	ग्रेडियन्ट
+Color Bars	रङका धर्सा
+Checkerboard	चारखाने
+Grid	जाली
+Clouds	बादल
+Countdown	उल्टो गन्ती
+Blur and Sharpen	ब्लर र तीखो
+Light	प्रकाश
+Keying	कि
+Stylize	शैली
+Distort	बङ्ग्याउने
+Time	समय
+Lifetime	आयु
+Spread	फैलावट
+Gravity	गुरुत्वाकर्षण
+Fade In	फेड इन
+Fade Out	फेड आउट
+Blend	मिश्रण
+Flip Horizontally	तेर्सो पल्टाउनुहोस्
+Flip Vertically	ठाडो पल्टाउनुहोस्
+Edges	किनारा
+Motion Blur	चालको ब्लर
+Shutter	शटर
+Samples	नमुना
+Operation	क्रिया
+Pattern	ढाँचा
+Smooth	चिल्लो
+Delay	ढिलाइ
+Gain	गेन
+Lift	लिफ्ट
+Gamma	गामा
+Soft Edge	नरम किनारा
+Level	स्तर
+Border	किनारा रेखा
+Channel	च्यानल
+Rotate X	घुमाइ X
+Rotate Y	घुमाइ Y
+Rotate Z	घुमाइ Z
+Depth	गहिराइ
+Shine	टल्काइ
+Copies	प्रतिलिपि सङ्ख्या
+Intensity	तीव्रता
+Input	इनपुट
+Media In	मिडिया भित्र
+Media Out	मिडिया बाहिर
+Merge	मर्ज
+Crop	काट्ने
+Ellipse	अण्डाकार
+Rectangle	आयत
+Polygon	बहुभुज
+Point Light	बिन्दु बत्ती
+Directional Light	दिशात्मक बत्ती
+Ambient Light	वातावरणीय बत्ती
+Camera 3D	थ्रीडी क्यामेरा
+Text 3D	थ्रीडी पाठ
+Shape 3D	थ्रीडी आकार
+Paint	कोर्ने
+Sources	स्रोत
+Masks	मास्क
+Tools	औजार
+Band	ब्यान्ड
+Frequency	आवृत्ति
+Output	आउटपुट
+Ratio	अनुपात
+Rate	दर
+Mono	मोनो
+Equalizer	इक्वेलाइजर
+Compressor	कम्प्रेसर
+Limiter	लिमिटर
+Gate	गेट
+Voice Isolation	आवाज छुट्ट्याउने
+Reverb	रिभर्ब
+Echo	प्रतिध्वनि
+Chorus	कोरस
+Distortion	डिस्टोर्सन
+Stereo Width	स्टेरियो चौडाइ
+Pitch	स्वरको उचाइ
+Center on Edit	कटको बीचमा
+Start on Edit	कटबाट सुरु
+End on Edit	कटमा अन्त्य
+Nearest	नजिकको
+Frame Blend	फ्रेम मिसाउने
+Optical Flow	अप्टिकल फ्लो
+Video	भिडियो
+Subtitle	उपशीर्षक
+Linear	सीधा
+Ease In	सुस्त सुरु
+Ease Out	सुस्त अन्त्य
+Ease In and Out	सुस्त सुरु र अन्त्य
+Curve	वक्र
+Serial	क्रमिक
+Parallel	समानान्तर
+Layer	तह
+Circle	वृत्त
+Volume	भोल्युम
+Pan	प्यान
+Cut Page	कट पृष्ठ
+The sound keeps its pitch, unless Pitch Follows is on in the inspector.	इन्स्पेक्टरमा “गतिसँगै स्वर बदलिने” चालु नगरेसम्म स्वर उस्तै रहन्छ।
+Title	शीर्षक
+Align	मिलान
+Letter Space	अक्षर दूरी
+Line Height	हरफको उचाइ
+Primary Wheels	प्राथमिक चक्र
+Log Wheels	लग चक्र
+Offset	अफसेट
+Luma	उज्यालो
+Parade	परेड
+Waveform	वेभफर्म
+Vectorscope	भेक्टरस्कोप
+Histogram	हिस्टोग्राम
+Shadow	छाया
+Titles	शीर्षक
+Generators	जेनेरेटर
+Transitions	ट्रान्जिसन
+Video Transitions	भिडियो ट्रान्जिसन
+Audio Transitions	अडियो ट्रान्जिसन
+Video Effects	भिडियो इफेक्ट
+Full Res	पूरा गुणस्तर
+Half Res	आधा गुणस्तर
+Quarter Res	चौथाइ गुणस्तर
+Standard	सामान्य
+Slate	स्लेट
+Graphite	ग्रेफाइट
+Midnight	मध्यरात

@@ -158,7 +158,7 @@ fn export(args: &[String]) -> Result<(), String> {
 }
 
 /// `screenshot PROJECT OUT.png [--page edit] [--at FRAME] [--size WxH] [--select CLIP]
-/// [--node NODE] [--show NODE] [--look LOOK] [--language en]`: opens the real window, waits for it
+/// [--node NODE] [--show NODE] [--run COMMAND] [--look LOOK] [--language en]`: opens the real window, waits for it
 /// to settle and saves a picture of it. For documentation and checks.
 pub struct Shot {
     out: PathBuf,
@@ -169,6 +169,8 @@ pub struct Shot {
     /// The chosen node on the Compositing page, and the one in its viewer.
     node: Option<String>,
     show: Option<String>,
+    /// Commands to run first, such as `preferences`.
+    commands: Vec<String>,
     look: Option<String>,
     language: Option<String>,
     pub size: [f32; 2],
@@ -177,7 +179,7 @@ pub struct Shot {
 
 impl Shot {
     fn parse(args: &[String]) -> Result<Start, String> {
-        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, node: None, show: None, look: None, language: None, size: [1600.0, 900.0], frames: 0 };
+        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, node: None, show: None, commands: Vec::new(), look: None, language: None, size: [1600.0, 900.0], frames: 0 };
         let (mut files, mut it) = (Vec::new(), args.iter());
         while let Some(a) = it.next() {
             let mut value = || it.next().ok_or(format!("{a} needs a value"));
@@ -190,6 +192,7 @@ impl Shot {
                 "--select" => s.select = Some(value()?.clone()),
                 "--node" => s.node = Some(value()?.clone()),
                 "--show" => s.show = Some(value()?.clone()),
+                "--run" => s.commands.push(value()?.clone()),
                 "--look" => s.look = Some(value()?.to_lowercase()),
                 "--language" => s.language = Some(value()?.to_lowercase()),
                 "--source" => s.source = value()?.parse().ok(),
@@ -250,6 +253,7 @@ impl Shot {
                 app.comp.picked.extend(node(app, &self.node));
                 app.comp.shown = node(app, &self.show);
             }
+            12 => self.commands.iter().for_each(|c| app.run(c)),
             // Pictures, waveforms and thumbnails are ready by then.
             140 => {
                 let out = self.out.clone();

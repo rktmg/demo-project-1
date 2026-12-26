@@ -344,7 +344,7 @@ fn dragging(app: &mut App, ui: &Ui, comp: &Comp, v: &View, area: Rect, port: Opt
             if over {
                 if let (Some((to, i)), Some(one)) = (into, start.first()) {
                     let node = one.0;
-                    edit(app, "Move Nodes", true, |c| drop(c.insert_into(node, to, i)));
+                    edit(app, "Move Nodes", true, |c| _ = c.insert_into(node, to, i));
                 }
                 app.doc.commit();
             }

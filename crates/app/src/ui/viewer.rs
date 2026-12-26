@@ -3,6 +3,7 @@
 
 use super::widgets::*;
 use crate::app::*;
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 use yc_core::edit::SourceEdit;
@@ -151,16 +152,16 @@ fn head(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, active: bool) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
             let names = ["Full Res", "Half Res", "Quarter Res"];
             let now = [1, 2, 4].iter().position(|p| *p == app.proxy).unwrap_or(0);
-            egui::ComboBox::from_id_salt("res").selected_text(names[now]).width(86.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("res").selected_text(tr(names[now])).width(86.0).show_ui(ui, |ui| {
                 for (n, k) in names.iter().zip([1, 2, 4]) {
-                    ui.selectable_value(&mut app.proxy, k, *n);
+                    ui.selectable_value(&mut app.proxy, k, tr(n));
                 }
             }).response.named("Viewer resolution");
         });
     } else {
         let left = Rect::from_min_size(r.min + vec2(6.0, 4.0), vec2(20.0, 20.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-            if ui.small_button("×").on_hover_text("Close the source viewer").clicked() {
+            if ui.small_button("×").on_hover_text(tr("Close the source viewer")).clicked() {
                 app.source = None;
                 app.viewer = Viewer::Timeline;
             }

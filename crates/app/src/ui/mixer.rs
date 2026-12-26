@@ -35,7 +35,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Mixer", |ui| {
         if ui.button(tr("Add Bus")).on_hover_text(tr("A bus sums tracks, so they share a fader and effects")).clicked() {
             let n = app.t().buses.len() + 1;
-            change_timeline(app, "Add Bus", false, |t| drop(t.add_bus(format!("Bus {n}"))));
+            change_timeline(app, "Add Bus", false, |t| _ = t.add_bus(format!("Bus {n}")));
         }
         let text = RichText::new(tr(if recording { "Stop Recording" } else { "Record" })).color(if recording { th().bright } else { th().text });
         let b = egui::Button::new(text).fill(if recording { th().danger } else { th().field });
@@ -386,7 +386,7 @@ fn loudness(app: &mut App, ui: &mut Ui) {
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(show(r.integrated)).size(27.0).color(paint(r.integrated)));
-                ui.label(RichText::new("LUFS").color(th().dim));
+                ui.label(RichText::new(tr("LUFS")).color(th().dim));
             });
             ui.label(RichText::new(tr("Integrated, since playing began")).size(10.0).color(th().dim));
             ui.add_space(4.0);
@@ -401,7 +401,7 @@ fn loudness(app: &mut App, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 super::widgets::name(ui, "Range");
                 ui.label(format!("{:.1}", r.range));
-                ui.label(RichText::new("LU").size(10.0).color(th().dim));
+                ui.label(RichText::new(tr("LU")).size(10.0).color(th().dim));
             });
             // The last 3 seconds against the target.
             let (b, _) = ui.allocate_exact_size(vec2(168.0, 12.0), Sense::hover());

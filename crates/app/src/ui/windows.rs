@@ -135,7 +135,7 @@ fn window_mut<'a>(n: &'a mut GradeNode, i: usize) -> Option<&'a mut Window> {
 pub fn add_window(app: &mut App, shape: WindowShape) {
     let Some(t) = target(app) else { return };
     let count = t.grade().nodes.get(app.color.node).map_or(0, |n| n.windows.len());
-    edit_node(app, &t, "Add Window", false, |n| drop(n.new_window(shape)));
+    edit_node(app, &t, "Add Window", false, |n| _ = n.new_window(shape));
     app.color.window = count;
 }
 

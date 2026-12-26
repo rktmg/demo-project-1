@@ -31,6 +31,8 @@ pub struct Job {
 pub struct JobState {
     pub done: i64,
     pub total: i64,
+    /// Something worth knowing about what came out.
+    pub note: String,
     pub started: Instant,
     pub result: Option<(Result<(), String>, Duration)>,
     finish: Option<Finish>,
@@ -47,7 +49,7 @@ pub struct Control {
 impl Control {
     #[cfg(test)]
     pub fn test() -> Self {
-        let state = JobState { done: 0, total: 1, started: Instant::now(), result: None, finish: None };
+        let state = JobState { done: 0, total: 1, note: String::new(), started: Instant::now(), result: None, finish: None };
         Self { state: Arc::new(Mutex::new(state)), cancel: Default::default(), ctx: Default::default() }
     }
 
@@ -56,6 +58,10 @@ impl Control {
         (s.done, s.total) = (done, total.max(1));
         drop(s);
         self.ctx.request_repaint_after(Duration::from_millis(100));
+    }
+
+    pub fn note(&self, text: String) {
+        self.state.lock().note = text;
     }
 
     pub fn part(&self, k: f32) {
@@ -82,7 +88,7 @@ impl App {
         lane: Lane,
         work: impl FnOnce(&Control) -> Result<Finish, String> + Send + 'static,
     ) {
-        let state = Arc::new(Mutex::new(JobState { done: 0, total: 1, started: Instant::now(), result: None, finish: None }));
+        let state = Arc::new(Mutex::new(JobState { done: 0, total: 1, note: String::new(), started: Instant::now(), result: None, finish: None }));
         let cancel = Arc::new(AtomicBool::new(false));
         let before = self.jobs.iter().rev().find(|j| j.lane == lane).map(|j| j.state.clone());
         self.jobs.push(Job { name: name.into(), path, lane, state: state.clone(), cancel: cancel.clone() });

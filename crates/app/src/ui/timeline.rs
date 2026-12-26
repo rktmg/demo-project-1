@@ -496,49 +496,49 @@ fn gestures(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Row
         Pick::Clips(_) => {
             super::top::clip_menu(app, ui);
             ui.separator();
-            if ui.button("Copy").clicked() {
+            if ui.button(tr("Copy")).clicked() {
                 app.copy(false);
                 ui.close();
             }
-            if ui.button("Paste Attributes").clicked() {
+            if ui.button(tr("Paste Attributes")).clicked() {
                 app.paste_attributes();
                 ui.close();
             }
-            if ui.button("Ripple Delete").clicked() {
+            if ui.button(tr("Ripple Delete")).clicked() {
                 app.delete(true);
                 ui.close();
             }
-            if ui.button("Delete").clicked() {
+            if ui.button(tr("Delete")).clicked() {
                 app.delete(false);
                 ui.close();
             }
         }
         Pick::Transition { .. } => {
-            if ui.button("Remove Transition").clicked() {
+            if ui.button(tr("Remove Transition")).clicked() {
                 app.delete(false);
                 ui.close();
             }
         }
         Pick::Gap(..) => {
-            if ui.button("Close Gap").clicked() {
+            if ui.button(tr("Close Gap")).clicked() {
                 app.delete(true);
                 ui.close();
             }
         }
         _ => {
-            if ui.button("Paste").clicked() {
+            if ui.button(tr("Paste")).clicked() {
                 app.paste(false);
                 ui.close();
             }
-            if ui.button("Select All").clicked() {
+            if ui.button(tr("Select All")).clicked() {
                 app.select_all();
                 ui.close();
             }
-            if ui.button("Add Video Track").clicked() {
+            if ui.button(tr("Add Video Track")).clicked() {
                 app.edit("Add Track", |t| Ok(t.add_track(TrackKind::Video, None)));
                 ui.close();
             }
-            if ui.button("Add Audio Track").clicked() {
+            if ui.button(tr("Add Audio Track")).clicked() {
                 app.edit("Add Track", |t| Ok(t.add_track(TrackKind::Audio, None)));
                 ui.close();
             }
@@ -1380,22 +1380,22 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("headers"));
     ui.set_clip_rect(r.intersect(ui.clip_rect()));
     let ui = &mut ui;
-    for (tr, row) in &layout.rows {
-        let track = t.track(*tr).unwrap();
+    for (r_, row) in &layout.rows {
+        let track = t.track(*r_).unwrap();
         let h = Rect::from_min_max(pos2(r.left(), row.top()), pos2(r.right() - 1.0, row.bottom()));
         if h.bottom() < r.top() || h.top() > r.bottom() {
             continue;
         }
-        let video = tr.kind == TrackKind::Video;
-        let titles = tr.kind == TrackKind::Subtitle;
+        let video = r_.kind == TrackKind::Video;
+        let titles = r_.kind == TrackKind::Subtitle;
         ui.painter().rect_filled(h, 0.0, th().header);
         let back = ui.interact(h, ui.scope_id().with(("head", track.id)), Sense::click());
         // The patch: which track source edits go to.
         let target = if titles { None } else if video { app.video_target } else { app.audio_target };
-        let on = target == Some(tr.index);
+        let on = target == Some(r_.index);
         let patch = Rect::from_min_size(h.min + vec2(6.0, 5.0), vec2(28.0, 18.0));
         let pr = ui.interact(patch, ui.scope_id().with(("patch", track.id)), Sense::click());
-        pr.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Target {}", tr.label())));
+        pr.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Target {}", r_.label())));
         ui.painter().rect(
             patch,
             3.0,
@@ -1403,10 +1403,10 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
             Stroke::new(1.0, if on { th().accent } else { th().gray(62) }),
             StrokeKind::Inside,
         );
-        label_at(ui.painter(), patch.center(), Align2::CENTER_CENTER, &tr.label(), 11.0, if on { th().bright } else { th().dim });
-        if pr.on_hover_text("Target track: source edits land here").clicked() {
-            let new = if on { None } else { Some(tr.index) };
-            match tr.kind {
+        label_at(ui.painter(), patch.center(), Align2::CENTER_CENTER, &r_.label(), 11.0, if on { th().bright } else { th().dim });
+        if pr.on_hover_text(tr("Target track: source edits land here")).clicked() {
+            let new = if on { None } else { Some(r_.index) };
+            match r_.kind {
                 TrackKind::Video => app.video_target = new,
                 TrackKind::Audio => app.audio_target = new,
                 TrackKind::Subtitle => {}
@@ -1414,7 +1414,7 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
         }
         let set = |app: &mut App, name: &str, f: &dyn Fn(&mut Track)| {
             app.edit(name, |t| {
-                f(t.track_mut(*tr).ok_or(EditError::NoTrack)?);
+                f(t.track_mut(*r_).ok_or(EditError::NoTrack)?);
                 Ok(())
             });
         };
@@ -1451,7 +1451,7 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
         // The name: a double click renames.
         if h.height() > 40.0 {
             let at = Rect::from_min_max(pos2(h.left() + 7.0, h.top() + 26.0), pos2(h.right() - 6.0, h.top() + 44.0));
-            let renaming = app.renaming.as_ref().is_some_and(|x| x.0 == *tr);
+            let renaming = app.renaming.as_ref().is_some_and(|x| x.0 == *r_);
             if renaming {
                 let (_, text) = app.renaming.as_mut().unwrap();
                 let e = ui.put(at, egui::TextEdit::singleline(text).font(FontId::proportional(11.5))).named("Track name");
@@ -1463,14 +1463,14 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                     set(app, "Rename Track", &|t| t.name = name.clone());
                 }
             } else {
-                let g = fit_text(ui.painter(), &t.track_name(*tr), FontId::proportional(11.5), th().text, at.width());
+                let g = fit_text(ui.painter(), &t.track_name(*r_), FontId::proportional(11.5), th().text, at.width());
                 ui.painter().galley(at.min + vec2(1.0, 1.0), g, th().text);
                 if h.height() > 54.0 {
                     let n = track.clips.len();
                     label_at(ui.painter(), at.left_bottom() + vec2(1.0, -2.0), Align2::LEFT_TOP, &format!("{n} clip{}", if n == 1 { "" } else { "s" }), 10.0, th().dim);
                 }
                 if back.double_clicked() {
-                    app.renaming = Some((*tr, t.track_name(*tr)));
+                    app.renaming = Some((*r_, t.track_name(*r_)));
                 }
             }
         }
@@ -1480,34 +1480,34 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
         let gr = ui.interact(grip, ui.scope_id().with(("grip", track.id)), Sense::drag()).on_hover_and_drag_cursor(CursorIcon::ResizeVertical);
         if gr.drag_started() {
             app.doc.begin("Track Height");
-            let from = track_height(track, tr.kind);
+            let from = track_height(track, r_.kind);
             let y = gr.interact_pointer_pos().map_or(y, |p| p.y);
-            app.drag = Some(Drag::TrackHeight { row: *tr, from, y });
+            app.drag = Some(Drag::TrackHeight { row: *r_, from, y });
         }
         back.context_menu(|ui| {
-            let kind = tr.kind;
+            let kind = r_.kind;
             let up_is_more = kind != TrackKind::Audio;
-            if ui.button("Rename…").clicked() {
-                app.renaming = Some((*tr, t.track_name(*tr)));
+            if ui.button(tr("Rename…")).clicked() {
+                app.renaming = Some((*r_, t.track_name(*r_)));
                 ui.close();
             }
-            if ui.button("Add Track Above").clicked() {
-                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { tr.index + 1 } else { tr.index }))));
+            if ui.button(tr("Add Track Above")).clicked() {
+                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { r_.index + 1 } else { r_.index }))));
                 ui.close();
             }
-            if ui.button("Add Track Below").clicked() {
-                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { tr.index } else { tr.index + 1 }))));
+            if ui.button(tr("Add Track Below")).clicked() {
+                app.edit("Add Track", |t| Ok(t.add_track(kind, Some(if up_is_more { r_.index } else { r_.index + 1 }))));
                 ui.close();
             }
             let n = t.tracks(kind).len();
-            let (up, down) = if up_is_more { (tr.index + 1 < n, tr.index > 0) } else { (tr.index > 0, tr.index + 1 < n) };
-            let step = |up: bool| if up_is_more == up { tr.index + 1 } else { tr.index.wrapping_sub(1) };
+            let (up, down) = if up_is_more { (r_.index + 1 < n, r_.index > 0) } else { (r_.index > 0, r_.index + 1 < n) };
+            let step = |up: bool| if up_is_more == up { r_.index + 1 } else { r_.index.wrapping_sub(1) };
             if ui.add_enabled(up, egui::Button::new("Move Track Up")).clicked() {
-                app.edit("Move Track", |t| t.swap_tracks(kind, tr.index, step(true)));
+                app.edit("Move Track", |t| t.swap_tracks(kind, r_.index, step(true)));
                 ui.close();
             }
             if ui.add_enabled(down, egui::Button::new("Move Track Down")).clicked() {
-                app.edit("Move Track", |t| t.swap_tracks(kind, tr.index, step(false)));
+                app.edit("Move Track", |t| t.swap_tracks(kind, r_.index, step(false)));
                 ui.close();
             }
             ui.separator();
@@ -1517,7 +1517,7 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                     let at = app.playhead();
                     app.sound.show_curves = true;
                     app.edit("Volume Automation", |t| {
-                        let x = t.track_mut(*tr).ok_or(EditError::NoTrack)?;
+                        let x = t.track_mut(*r_).ok_or(EditError::NoTrack)?;
                         if x.automation.remove(&Auto::Volume).is_none() {
                             let mut a = Anim::default();
                             a.set_key(at, 0.0);
@@ -1527,18 +1527,18 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                     });
                     ui.close();
                 }
-                ui.checkbox(&mut app.sound.show_curves, "Automation curves");
+                ui.checkbox(&mut app.sound.show_curves, tr("Automation curves"));
                 ui.separator();
             }
             if titles {
-                if ui.button("Export Subtitles…").clicked() {
-                    app.save_subtitles_dialog(tr.index);
+                if ui.button(tr("Export Subtitles…")).clicked() {
+                    app.save_subtitles_dialog(r_.index);
                     ui.close();
                 }
                 ui.separator();
             }
             if ui.add_enabled((n > 1 || titles) && !track.locked, egui::Button::new("Delete Track")).clicked() {
-                app.edit("Delete Track", |t| t.delete_track(*tr));
+                app.edit("Delete Track", |t| t.delete_track(*r_));
                 ui.close();
             }
         });

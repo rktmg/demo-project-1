@@ -199,7 +199,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     let Some((track, clip)) = app.primary() else {
         ui.add_space(40.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new("Select a clip to see its settings").color(th().dim)));
+        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Select a clip to see its settings")).color(th().dim)));
         return;
     };
     let ids = app.selected();
@@ -294,10 +294,10 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
             }
             ui.horizontal(|ui| {
                 name(ui, "Flip");
-                if ui.selectable_label(clip.flip_h, "Horizontal").clicked() {
+                if ui.selectable_label(clip.flip_h, tr("Horizontal")).clicked() {
                     change(app, "Flip", ids, false, |c| c.flip_h = !c.flip_h);
                 }
-                if ui.selectable_label(clip.flip_v, "Vertical").clicked() {
+                if ui.selectable_label(clip.flip_v, tr("Vertical")).clicked() {
                     change(app, "Flip", ids, false, |c| c.flip_v = !c.flip_v);
                 }
             });
@@ -312,9 +312,9 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
         ui.horizontal(|ui| {
             name(ui, "Mode");
             let mut mode = clip.blend;
-            egui::ComboBox::from_id_salt("blend").selected_text(mode.label()).width(130.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("blend").selected_text(tr(mode.label())).width(130.0).show_ui(ui, |ui| {
                 for b in BlendMode::ALL {
-                    ui.selectable_value(&mut mode, b, b.label());
+                    ui.selectable_value(&mut mode, b, tr(b.label()));
                 }
             }).response.named("Composite mode");
             if mode != clip.blend {
@@ -381,7 +381,7 @@ fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
 }
 
 fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
-    ui.menu_button("Add Effect", |ui| {
+    ui.menu_button(tr("Add Effect"), |ui| {
         for g in EffectGroup::ALL {
             ui.menu_button(g.label(), |ui| {
                 for k in EffectKind::ALL.iter().filter(|k| k.group() == g) {
@@ -395,7 +395,7 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     });
     if clip.effects.is_empty() {
         ui.add_space(6.0);
-        ui.label(RichText::new("No effects on this clip").color(th().dim));
+        ui.label(RichText::new(tr("No effects on this clip")).color(th().dim));
     }
     // Effects are edited on the clip shown; other selected clips may have different ones.
     let one = [clip.id];
@@ -412,12 +412,12 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                         change(app, "Remove Effect", &one, false, |c| drop(c.effects.remove(n)));
                     }
                     ui.add_enabled_ui(n + 1 < clip.effects.len(), |ui| {
-                        if ui.small_button("↓").on_hover_text("Apply later").clicked() {
+                        if ui.small_button("↓").on_hover_text(tr("Apply later")).clicked() {
                             change(app, "Reorder Effects", &one, false, |c| c.effects.swap(n, n + 1));
                         }
                     });
                     ui.add_enabled_ui(n > 0, |ui| {
-                        if ui.small_button("↑").on_hover_text("Apply earlier").clicked() {
+                        if ui.small_button("↑").on_hover_text(tr("Apply earlier")).clicked() {
                             change(app, "Reorder Effects", &one, false, |c| c.effects.swap(n, n - 1));
                         }
                     });
@@ -433,19 +433,19 @@ fn transition(app: &mut App, ui: &mut Ui, id: Id, edge: Edge) {
     let Some(t) = (if edge == Edge::Start { c.transition_in } else { c.transition_out }) else { return };
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.label(RichText::new(t.kind.label()).strong().color(th().bright));
-        ui.label(RichText::new("Transition").color(th().dim).small());
+        ui.label(RichText::new(tr("Transition")).color(th().dim).small());
         ui.add_space(6.0);
         let (mut kind, mut len) = (t.kind, t.duration);
         if !t.kind.is_audio() {
-            egui::ComboBox::from_label("Type").selected_text(kind.label()).width(150.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_label("Type").selected_text(tr(kind.label())).width(150.0).show_ui(ui, |ui| {
                 for k in TransitionKind::VIDEO {
-                    ui.selectable_value(&mut kind, *k, k.label());
+                    ui.selectable_value(&mut kind, *k, tr(k.label()));
                 }
             });
         }
         ui.horizontal(|ui| {
             ui.add_sized([90.0, 18.0], egui::DragValue::new(&mut len).range(2..=2000).suffix(" frames")).named("Length");
-            ui.label("Length");
+            ui.label(tr("Length"));
         });
         if edge == Edge::Start && c.start > 0 {
             if let Some(al) = super::extras::choice(ui, "Alignment", t.align, &Alignment::ALL, Alignment::label) {
@@ -485,7 +485,7 @@ fn transition(app: &mut App, ui: &mut Ui, id: Id, edge: Edge) {
             app.doc.commit();
         }
         ui.add_space(8.0);
-        if ui.button("Remove").clicked() {
+        if ui.button(tr("Remove")).clicked() {
             app.delete(false);
         }
     });
