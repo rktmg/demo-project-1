@@ -6,6 +6,8 @@ Kinoklip's; its name, icon and artwork are not used here. It is not affiliated w
 
 ![The Edit page](docs/edit.png)
 
+[The Color page](docs/color.png), [the Audio page](docs/audio.png)
+
 ## Build and run
 
 You need [Rust](https://rustup.rs) and FFmpeg (the programs `ffmpeg` and `ffprobe`).
@@ -35,25 +37,21 @@ yamaarcut export film.yacut film.mp4 --format h264 --quality high
 
 | Area | State |
 |---|---|
-| Editing | insert, overwrite, replace, place on top, append, three-point edits, blade, join, ripple delete, lift and extract, trim, ripple trim, roll, slip, slide, gaps, snapping, linked clips, sync lock, track targets, copy and paste, paste attributes, speed and reverse, markers, several timelines, undo (500 steps) |
-| Picture | transform, crop, opacity, nine blend modes, eight effects, eight transitions, titles, solids, adjustment clips, keyframes with easing |
-| Color | lift, gamma, gain and offset wheels, temperature, tint, contrast, saturation, hue, shadows, highlights, curves, four scopes |
-| Sound | clip volume line, fades, pan, crossfades, track mixer with mute, solo and meters, waveforms |
-| Export | H.264, H.265, AV1, ProRes 422 HQ, DNxHR HQ, WAV, PNG frame; queue, cancel, in/out range |
-| Safety | atomic saving with a backup, crash recovery, relinking of moved media |
+| Editing | insert, overwrite, replace, place on top, append, three-point edits, blade, join, ripple delete, lift and extract, trim, ripple trim, roll, slip, slide, gaps, snapping, linked clips, sync lock, track targets, copy and paste, paste attributes, speed, speed curves and reverse, freeze frames, markers, several timelines, compound clips, multicam, undo (500 steps) |
+| Picture | 32 bits per channel, on the graphics card or the processor; transform, crop, zoom move, stabiliser, eighteen blend modes, 49 effects, 30 transitions, titles with motion, generators, adjustment clips, keyframes with easing |
+| Color | node graph (serial, parallel, layer), primary and log wheels, curves, hue curves, qualifier, power windows with a tracker, LUTs, camera colour spaces, gallery of stills and looks, scopes |
+| Sound | mixer with buses, sends and ducking, 17 effects, automation, recording, kept pitch, loudness meter (EBU R128) |
+| Subtitles | subtitle track with its own look, SRT and WebVTT in and out |
+| Exchange | OpenTimelineIO, FCPXML and EDL in and out; opens Kinoklip projects |
+| Export | H.264, H.265, AV1, ProRes, DNxHR, FFV1, GIF, WAV, FLAC, MP3, AAC, PNG, TIFF and JPEG sequences; queue, cancel, in/out range, loudness target |
+| Safety | atomic saving with a backup, crash recovery, relinking of moved media, proxies |
 
-Built and tested on Linux so far. The macOS and Windows code is there but has not been compiled yet.
+Built and tested on Linux so far. The macOS and Windows code is there but has not been built and run there yet.
 
-## What Kinoklip has and this does not, yet
+## Still being written
 
-Node compositing and 3D, power windows, qualifiers and tracking, LUTs, sound effects, automation and buses,
-voice-over recording, multicam, compound clips, subtitles, proxies and render cache, GPU rendering, hardware decoding,
-OpenFX, LV2 and CLAP plug-ins, timeline interchange (OTIO, FCPXML, EDL), Vim keys, themes and translations,
-and opening Kinoklip's own project files. Other limits:
-
-- Pictures are drawn on the processor in 8 bits. Sources in 10 bits or HDR are read, but reduced.
-- Changing the speed changes the pitch.
-- Timecode is non-drop.
+The Compositing page (its node graphs are already drawn by the renderer), the keyframe panel, the Media and Cut pages,
+the preferences window, translations, Vim keys and plug-ins.
 
 ## How it is made
 
