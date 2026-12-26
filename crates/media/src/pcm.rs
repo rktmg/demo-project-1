@@ -85,6 +85,20 @@ impl Pcm {
         }
     }
 
+    /// Loudness of each stretch of `PEAK_SAMPLES`, 0..1.
+    pub fn envelope(&self) -> Vec<f32> {
+        self.peaks.read().iter().map(|p| (p.1 as f32 - p.0 as f32) / 254.0).collect()
+    }
+
+    /// Length in samples, as far as it is read.
+    pub fn len(&self) -> i64 {
+        self.ready.load(Ordering::Acquire)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// Loudest range between two times, -1..1.
     pub fn peak(&self, from_us: i64, to_us: i64) -> (f32, f32) {
         let index = |us: i64| (us.max(0) * 48 / 1000) as usize / PEAK_SAMPLES;

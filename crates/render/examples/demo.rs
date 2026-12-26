@@ -37,11 +37,12 @@ fn main() {
         (x.fade_in, x.fade_out) = (24, 72);
         x.params.set(ParamId::Volume, 0, -9.0);
         let x = t.clip_mut(b[0]).unwrap();
-        x.params.set(ParamId::GammaY, 0, 0.12);
-        x.params.set(ParamId::GainR, 0, 1.2);
-        x.params.set(ParamId::Saturation, 0, 1.25);
-        x.curves[0].insert(0.3, 0.24);
-        x.curves[0].insert(0.7, 0.78);
+        let n = x.grade.node_mut(0);
+        n.params.set(ParamId::GammaY, 0, 0.12);
+        n.params.set(ParamId::GainR, 0, 1.2);
+        n.params.set(ParamId::Saturation, 0, 1.25);
+        n.curves[0].insert(0.3, 0.24);
+        n.curves[0].insert(0.7, 0.78);
         let title = Title { text: "नेपालको कथा\nA film in Rust".into(), size: 110.0, shadow: true, ..Title::default() };
         let mut tc = Clip::new(ClipKind::Title(title), "Title", 24, 84);
         (tc.fade_in, tc.fade_out) = (12, 12);

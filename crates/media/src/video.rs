@@ -2,7 +2,7 @@
 //! Frame-exact picture decoding. A pool keeps a few running decoders and recently shown frames;
 //! playing on reads the next frame of a decoder, jumping elsewhere starts a new one.
 
-use crate::tools::{command, Tool};
+use crate::tools::{command, decoding, Tool};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
@@ -11,10 +11,11 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::Arc;
 use yc_core::{MediaItem, MediaKind};
 
-/// Straight (not premultiplied) 8-bit RGBA.
+/// Straight (not premultiplied) RGBA, 8 bits per channel or, when `deep`, 16 (little endian).
 pub struct Frame {
     pub w: usize,
     pub h: usize,
+    pub deep: bool,
     pub data: Vec<u8>,
 }
 
@@ -46,6 +47,11 @@ impl Decoder {
     fn start(item: &MediaItem, source: Source, from: i64) -> Option<Self> {
         let mut c = command(Tool::Ffmpeg);
         c.args(["-v", "error", "-nostdin"]);
+        // Starting the graphics card's decoder takes a moment, so small pictures go without.
+        if decoding().hardware && item.kind == MediaKind::Video && item.width * item.height > 1920 * 1200 {
+            c.args(["-hwaccel", "auto"]);
+        }
+        let deep = item.depth > 8;
         let mut filter = String::new();
         if item.kind == MediaKind::Video {
             if from > 0 {
@@ -55,12 +61,17 @@ impl Decoder {
             }
             filter = format!("fps={}/{}:start_time=0,", item.fps.num, item.fps.den);
         }
-        let matrix = if item.bt601 { "bt601" } else { "bt709" };
+        let matrix = match (item.bt601, item.space) {
+            (true, _) => "bt601",
+            (_, 3 | 4) => "bt2020",
+            _ => "bt709",
+        };
+        let format = if deep { "rgba64le" } else { "rgba" };
         filter += &format!(
-            "scale={}:{}:flags=bicubic+accurate_rnd+full_chroma_int:in_color_matrix={matrix},format=rgba",
+            "scale={}:{}:flags=bicubic+accurate_rnd+full_chroma_int:in_color_matrix={matrix},format={format}",
             source.w, source.h
         );
-        c.arg("-i").arg(&item.path).args(["-map", "0:V:0", "-an", "-sn", "-dn", "-vf", &filter]);
+        c.arg("-i").arg(&source.path).args(["-map", "0:V:0", "-an", "-sn", "-dn", "-vf", &filter]);
         if item.kind == MediaKind::Image {
             c.args(["-frames:v", "1"]);
         }
@@ -70,8 +81,8 @@ impl Decoder {
         let (w, h) = (source.w, source.h);
         let (tx, out) = sync_channel(READY_FRAMES);
         std::thread::spawn(move || loop {
-            let mut data = vec![0u8; w * h * 4];
-            if pipe.read_exact(&mut data).is_err() || tx.send(Arc::new(Frame { w, h, data })).is_err() {
+            let mut data = vec![0u8; w * h * if deep { 8 } else { 4 }];
+            if pipe.read_exact(&mut data).is_err() || tx.send(Arc::new(Frame { w, h, deep, data })).is_err() {
                 break;
             }
         });
@@ -100,6 +111,8 @@ pub struct FramePool {
     /// Number of frames a file really has, once its end was seen.
     ends: HashMap<PathBuf, i64>,
     last: HashMap<PathBuf, i64>,
+    /// Small copies may stand in.
+    pub proxies: bool,
 }
 
 /// Source times are sums of values rounded to microseconds; a time this close before a frame
@@ -123,6 +136,7 @@ impl FramePool {
             clock: 0,
             ends: HashMap::new(),
             last: HashMap::new(),
+            proxies: true,
         }
     }
 
@@ -133,7 +147,9 @@ impl FramePool {
             MediaKind::Image => 0,
             _ => item.fps.us_to_frames(source_us + ROUNDING_US).max(0),
         };
-        let source = Source { path: item.path.clone(), w: w.max(1), h: h.max(1) };
+        let proxy = item.proxy.as_ref().filter(|p| self.proxies && decoding().proxies && p.exists());
+        let path = proxy.unwrap_or(&item.path).clone();
+        let source = Source { path, w: w.max(1), h: h.max(1) };
         let end = self.ends.get(&item.path).copied().unwrap_or(i64::MAX);
         let index = index.min(end - 1);
         let before = self.last.insert(item.path.clone(), index);

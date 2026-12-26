@@ -75,6 +75,9 @@ pub struct MediaItem {
     /// Index into `colorspace::NAMES`: how the camera wrote the colours.
     #[serde(default, skip_serializing_if = "is_default")]
     pub space: usize,
+    /// Whether the picture may be see-through.
+    #[serde(default = "yes")]
+    pub alpha: bool,
     /// A smaller copy that is quick to decode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<PathBuf>,
@@ -120,6 +123,7 @@ impl MediaItem {
             bt601: false,
             depth: 8,
             space: 0,
+            alpha: true,
             proxy: None,
             start_timecode: 0,
             notes: String::new(),

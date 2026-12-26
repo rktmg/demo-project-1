@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Measuring pictures: waveform, parade, vectorscope and histogram.
 
-use crate::image::Image;
+use crate::image::Picture;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeKind {
@@ -26,7 +26,7 @@ impl ScopeKind {
 
 const TINT: [[f32; 3]; 3] = [[1.0, 0.28, 0.24], [0.3, 0.95, 0.4], [0.32, 0.5, 1.0]];
 
-pub fn scope(img: &Image, kind: ScopeKind, w: usize, h: usize) -> Image {
+pub fn scope(img: &Picture, kind: ScopeKind, w: usize, h: usize) -> Picture {
     let mut hits = vec![[0f32; 3]; w * h];
     let pixels = || img.data.chunks_exact(4).enumerate();
     let row = |v: f32| h - 1 - (v.clamp(0.0, 1.0) * (h - 1) as f32 + 0.5) as usize;
@@ -77,11 +77,11 @@ pub fn scope(img: &Image, kind: ScopeKind, w: usize, h: usize) -> Image {
     }
     // A pixel that is hit rarely still has to show.
     let dense = 1.7 * (w * h) as f32 / (img.w * img.h).max(1) as f32;
-    let mut out = Image::new(w, h, [12, 12, 14, 255]);
-    out.map(|x, y, p| {
-        let v = hits[y * w + x];
+    let mut data = vec![255u8; w * h * 4];
+    let back = [12.0f32, 12.0, 14.0];
+    for (p, v) in data.chunks_exact_mut(4).zip(&hits) {
         let light = match kind {
-            ScopeKind::Histogram => v,
+            ScopeKind::Histogram => *v,
             ScopeKind::Vectorscope => v.map(|v| 1.0 - (-v * dense).exp()),
             // Each channel glows in its own colour; where all three meet it turns white.
             _ => {
@@ -89,7 +89,7 @@ pub fn scope(img: &Image, kind: ScopeKind, w: usize, h: usize) -> Image {
                 [0, 1, 2].map(|i| (0..3).map(|c| TINT[c][i] * k[c]).sum())
             }
         };
-        (0..3).for_each(|c| p[c] = (p[c] as f32 + light[c].min(1.0) * (240.0 - p[c] as f32)) as u8);
-    });
-    out
+        (0..3).for_each(|c| p[c] = (back[c] + light[c].min(1.0) * (240.0 - back[c])) as u8);
+    }
+    Picture { w, h, data }
 }

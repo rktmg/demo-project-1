@@ -32,7 +32,7 @@ pub use curve::Curve;
 pub use document::Document;
 pub use edit::{Edge, EditError, EditResult};
 pub use effects::{Control, Effect, EffectGroup, EffectKind, EffectParam, Generator, GeneratorKind};
-pub use grade::{Grade, GradeNode, HueCurve, Join, Lut, Qualifier, Still, Window, WindowShape, WindowValue};
+pub use grade::{Combine, Grade, GradeNode, HueCurve, Join, Lut, Qualifier, Still, Window, WindowShape, WindowValue};
 pub use model::*;
 pub use params::{ParamGroup, ParamId, Params};
 pub use path::{AnimPath, Motion, PathPoint, Step};

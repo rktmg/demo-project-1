@@ -36,7 +36,8 @@ fn counter(name: &str, rate: &str, codec: &[&str]) -> PathBuf {
 fn number(f: &Frame) -> i64 {
     let y = f.h / 2;
     let v = |x: usize| {
-        let p = f.data[(y * f.w + x) * 4 + 1] as f64;
+        let i = (y * f.w + x) * 4 + 1;
+        let p = if f.deep { f.data[i * 2 + 1] } else { f.data[i] } as f64;
         // Video levels were expanded to full range.
         ((p * 219.0 / 255.0 + 16.0 - 20.0) / 13.0).round() as i64
     };
@@ -70,6 +71,53 @@ fn every_frame_is_the_one_asked_for() {
     check_exact(&counter("c25.mkv", "25", &x264), Rational::new(25, 1));
     let prores = ["-c:v", "prores_ks", "-profile:v", "0"];
     check_exact(&counter("c23976.mov", "24000/1001", &prores), Rational::new(24000, 1001));
+}
+
+#[test]
+fn deep_colour_and_proxies() {
+    let ten = ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"];
+    let p = counter("c10bit.mov", "25", &ten);
+    let mut item = probe(&p).unwrap();
+    assert_eq!(item.depth, 10);
+    let mut pool = FramePool::new(2, 8 << 20);
+    let f = pool.get(&item, 0, 160, 90).unwrap();
+    assert!(f.deep && f.data.len() == 160 * 90 * 8);
+    // A proxy shows the same frames at the same times.
+    let target = proxy_file(&dir().join("proxies"), &item, 90);
+    let mut last = 0.0;
+    make_proxy(&item, &target, 90, &std::sync::atomic::AtomicBool::new(false), |x| last = x).unwrap();
+    assert!(last > 0.5);
+    item.proxy = Some(target);
+    item.depth = 8;
+    let mut pool = FramePool::new(2, 8 << 20);
+    for i in [0, 1, 40, 41, 12, 149, 77] {
+        let f = pool.get(&item, item.fps.frames_to_us(i), 160, 90).unwrap();
+        assert_eq!(number(&f), i);
+    }
+}
+
+#[test]
+fn finds_cuts_and_lines_up_sound() {
+    let cut = make(
+        "cuts.mp4",
+        &[
+            "-f", "lavfi", "-i", "color=red:s=160x90:r=25:d=2", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=2", "-f",
+            "lavfi", "-i", "color=blue:s=160x90:r=25:d=2", "-filter_complex", "[0][1][2]concat=n=3", "-pix_fmt", "yuv420p",
+        ],
+    );
+    let item = probe(&cut).unwrap();
+    assert_eq!(scene_cuts(&item, 0, 6_000_000, 0.3).unwrap(), [50, 100]);
+    assert_eq!(scene_cuts(&item, 1_000_000, 3_000_000, 0.3).unwrap(), [50]);
+    // The same noise bursts, one recording 1.25 s behind the other.
+    let burst = "aevalsrc='(random(0)-0.5)*gt(sin(t*7)*sin(t*3.1)*sin(t*1.7),0.35)':s=48000:d=20";
+    let a = make("event.wav", &["-f", "lavfi", "-i", burst, "-c:a", "pcm_s16le"]);
+    let a2 = make("event-late.wav", &["-ss", "1.25", "-i", a.to_str().unwrap(), "-c:a", "pcm_s16le"]);
+    let store = PcmStore::new();
+    let (x, y) = (store.open(&probe(&a).unwrap()), store.open(&probe(&a2).unwrap()));
+    x.wait();
+    y.wait();
+    let (us, sure) = offset_between(&x, &y).unwrap();
+    assert!((us - 1_250_000).abs() <= 21 && sure > 0.3, "{us} {sure}");
 }
 
 #[test]

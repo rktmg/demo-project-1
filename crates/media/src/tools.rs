@@ -2,6 +2,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +59,27 @@ pub fn encoders() -> &'static HashSet<String> {
         let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         text.lines().filter_map(|l| l.split_whitespace().nth(1)).map(String::from).collect()
     })
+}
+
+/// Choices that hold for every viewer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decoding {
+    /// Let the graphics card decode large pictures.
+    pub hardware: bool,
+    /// Use the small copies where there are any. Exports never do.
+    pub proxies: bool,
+}
+
+static HARDWARE: AtomicBool = AtomicBool::new(false);
+static PROXIES: AtomicBool = AtomicBool::new(true);
+
+pub fn set_decoding(d: Decoding) {
+    HARDWARE.store(d.hardware, Ordering::Relaxed);
+    PROXIES.store(d.proxies, Ordering::Relaxed);
+}
+
+pub(crate) fn decoding() -> Decoding {
+    Decoding { hardware: HARDWARE.load(Ordering::Relaxed), proxies: PROXIES.load(Ordering::Relaxed) }
 }
 
 pub fn cache_dir() -> PathBuf {

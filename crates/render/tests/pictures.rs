@@ -3,6 +3,7 @@
 //! right colour and the right sample must come out.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use yc_core::edit::SourceEdit;
 use yc_core::*;
 use yc_media::*;
@@ -26,6 +27,14 @@ fn make(name: &str, args: &[&str]) -> PathBuf {
     p
 }
 
+fn engine() -> Arc<Engine> {
+    Arc::new(Engine::default())
+}
+
+fn renderer() -> Renderer {
+    Renderer::new(32 << 20, engine())
+}
+
 const V1: TrackRef = TrackRef { kind: TrackKind::Video, index: 0 };
 
 /// 24 fps, 160 frames; the picture tells its number, a 1 kHz tone sounds.
@@ -39,6 +48,11 @@ fn counter() -> PathBuf {
             "libx264", "-g", "90", "-crf", "8", "-pix_fmt", "yuv420p", "-c:a", "aac",
         ],
     )
+}
+
+/// A decoded frame as 8-bit values.
+fn eight(f: &Frame) -> Vec<u8> {
+    if f.deep { f.data.chunks_exact(2).map(|b| b[1]).collect() } else { f.data.clone() }
 }
 
 fn number(img: &[u8], w: usize, h: usize) -> i64 {
@@ -67,16 +81,9 @@ fn place(p: &mut Project, media: Id, source: (i64, i64), at: i64) -> Vec<Id> {
 fn run(p: &Project, name: &str, format: Format) -> PathBuf {
     let t = p.timeline();
     let path = dir().join(name);
-    let s = ExportSettings {
-        path: path.clone(),
-        format,
-        quality: Quality::High,
-        width: t.width,
-        height: t.height,
-        range: (0, t.duration()),
-    };
+    let s = ExportSettings::new(path.clone(), format, (t.width, t.height), (0, t.duration()));
     let mut steps = 0;
-    export(p, 0, &s, &PcmStore::new(), &AtomicBool::new(false), |_| steps += 1).unwrap();
+    export(p, 0, &s, &PcmStore::new(), &engine(), &AtomicBool::new(false), |_| steps += 1).unwrap();
     assert!(steps > 0);
     path
 }
@@ -95,7 +102,7 @@ fn exported_cuts_speeds_and_reverse_show_the_right_frames() {
     want.extend((0..20).map(|i| 20 + 2 * i));
     want.extend((50..70).rev());
     // Straight from the renderer.
-    let mut r = Renderer::new(32 << 20);
+    let mut r = renderer();
     let shown: Vec<i64> = (0..100)
         .map(|f| number(&r.render(&p, p.timeline(), f, 320, 180).data, 320, 180))
         .collect();
@@ -106,7 +113,7 @@ fn exported_cuts_speeds_and_reverse_show_the_right_frames() {
         assert_eq!((item.fps, item.has_audio), (Rational::new(24, 1), true));
         let mut pool = FramePool::new(1, 1 << 20);
         let got: Vec<i64> = (0..100)
-            .map(|f| number(&pool.get(&item, item.fps.frames_to_us(f), 320, 180).unwrap().data, 320, 180))
+            .map(|f| number(&eight(&pool.get(&item, item.fps.frames_to_us(f), 320, 180).unwrap()), 320, 180))
             .collect();
         assert_eq!(got, want, "{name}");
         assert!((item.duration_us - 100_000_000 / 24).abs() < 60_000, "{}", item.duration_us);
@@ -131,7 +138,7 @@ fn colours_survive_the_export() {
         let mut pool = FramePool::new(1, 1 << 20);
         for (i, c) in colors.iter().enumerate() {
             let f = pool.get(&item, item.fps.frames_to_us(i as i64 * 5 + 2), 64, 36).unwrap();
-            let got = &f.data[(18 * 64 + 32) * 4..][..3];
+            let got = &eight(&f)[(18 * 64 + 32) * 4..][..3];
             for k in 0..3 {
                 assert!((got[k] as i32 - c[k] as i32).abs() <= 4, "{name}: {got:?} for {c:?}");
             }
@@ -151,16 +158,22 @@ fn dissolves_titles_and_grades() {
         ])
         .unwrap();
     t.set_transition(ids[1], Edge::Start, TransitionKind::CrossDissolve, 20).unwrap();
-    let mut r = Renderer::new(1 << 20);
+    let mut r = renderer();
     let mut at = |p: &Project, f: i64| r.render(p, p.timeline(), f, 320, 180).pixel(160, 5);
     assert_eq!(at(&p, 29), [200, 0, 0, 255]);
     assert_eq!(at(&p, 50), [0, 0, 200, 255]);
     let mid = at(&p, 40);
     assert!((mid[0] as i32 - 95).abs() < 3 && (mid[2] as i32 - 105).abs() < 3, "{mid:?}");
     for kind in TransitionKind::VIDEO {
-        p.timeline_mut().clip_mut(ids[1]).unwrap().transition_in = Some(Transition { kind, duration: 20 });
+        p.timeline_mut().clip_mut(ids[1]).unwrap().transition_in = Some(Transition::new(*kind, 20));
         (29..51).for_each(|f| assert_eq!(at(&p, f)[3], 255, "{kind:?}"));
     }
+    // Reversed, a wipe to the right runs to the left.
+    let mut wipe = Transition::new(TransitionKind::WipeRight, 20);
+    wipe.reverse = true;
+    p.timeline_mut().clip_mut(ids[1]).unwrap().transition_in = Some(wipe);
+    let img = renderer().render(&p, p.timeline(), 34, 320, 180);
+    assert!(img.pixel(300, 90)[2] == 200 && img.pixel(20, 90)[0] == 200);
     // A Nepali title draws something in the middle and nothing in the corners.
     let title = Title { text: "नमस्ते".into(), size: 60.0, ..Title::default() };
     let v2 = TrackRef::video(1);
@@ -171,10 +184,116 @@ fn dissolves_titles_and_grades() {
     assert_eq!(img.pixel(2, 2), [200, 0, 0, 255]);
     // Half opacity and a grade on an adjustment clip above.
     let mut adj = Clip::new(ClipKind::Adjustment, "adj", 0, 20);
-    adj.params.set(ParamId::Saturation, 0, 0.0);
+    adj.grade.node_mut(0).params.set(ParamId::Saturation, 0, 0.0);
     p.timeline_mut().overwrite(vec![(v2, adj)]).unwrap();
     let g = r.render(&p, p.timeline(), 5, 320, 180).pixel(9, 9);
     assert!(g[0] == g[1] && g[1] == g[2] && g[0] > 30, "{g:?}");
+}
+
+#[test]
+fn compound_and_multicam_clips_show_their_insides() {
+    let mut p = Project::new("t");
+    let t = p.timeline_mut();
+    (t.width, t.height) = (320, 180);
+    let mut small = Clip::new(ClipKind::Solid([0, 200, 0]), "small", 10, 30);
+    small.params.set(ParamId::ZoomX, 0, 0.5);
+    small.params.set(ParamId::ZoomY, 0, 0.5);
+    let ids = t
+        .overwrite(vec![(V1, Clip::new(ClipKind::Solid([200, 0, 0]), "a", 10, 30)), (TrackRef::video(1), small)])
+        .unwrap();
+    let mut r = renderer();
+    let plain = r.render(&p, p.timeline(), 20, 320, 180);
+    let id = p.make_compound(&ids).unwrap()[0];
+    let nested = r.render(&p, p.timeline(), 20, 320, 180);
+    assert_eq!(plain, nested, "the same picture as before");
+    // Zoomed out, the inside keeps its alpha: the frame around it is black.
+    let c = p.timeline_mut().clip_mut(id).unwrap();
+    c.params.set(ParamId::ZoomX, 0, 0.25);
+    c.params.set(ParamId::ZoomY, 0, 0.25);
+    let img = r.render(&p, p.timeline(), 20, 320, 180);
+    assert_eq!((img.pixel(5, 5), img.pixel(160, 90)), ([0, 0, 0, 255], [0, 200, 0, 255]));
+    assert_eq!(img.pixel(125, 72), [200, 0, 0, 255]);
+}
+
+#[test]
+fn captions_blanking_and_timeline_grade_come_last() {
+    let mut p = Project::new("t");
+    let t = p.timeline_mut();
+    (t.width, t.height) = (640, 360);
+    t.overwrite(vec![(V1, Clip::new(ClipKind::Solid([90, 90, 90]), "a", 0, 50))]).unwrap();
+    let mut r = renderer();
+    t.add_captions(&subtitles::parse("1\n00:00:00,000 --> 00:00:01,000\nनमस्ते\n"), 0).unwrap();
+    let white = |i: &Picture| (0..640 * 360).filter(|k| i.data[k * 4] > 230).count();
+    let img = r.render(&p, p.timeline(), 10, 640, 360);
+    assert!(white(&img) > 100 && img.pixel(5, 5) == [90, 90, 90, 255], "{}", white(&img));
+    assert_eq!(white(&r.render(&p, p.timeline(), 40, 640, 360)), 0);
+    // A grade over everything does not touch the subtitles.
+    p.timeline_mut().grade.node_mut(0).params.set(ParamId::GainY, 0, 0.0);
+    p.timeline_mut().blanking = 2.39;
+    let img = r.render(&p, p.timeline(), 10, 640, 360);
+    assert!(white(&img) > 100 && img.pixel(5, 180) == [0, 0, 0, 255]);
+    assert_eq!(img.pixel(320, 5), [0, 0, 0, 255]);
+}
+
+#[test]
+fn every_format_makes_a_file_that_opens() {
+    let mut p = Project::new("t");
+    let t = p.timeline_mut();
+    (t.width, t.height) = (640, 360);
+    let mut c = Clip::new(ClipKind::Solid([200, 150, 120]), "a", 0, 12);
+    c.params.set(ParamId::CropL, 0, 50.0);
+    t.overwrite(vec![(V1, c)]).unwrap();
+    t.add_captions(&subtitles::parse("1\n00:00:00,000 --> 00:00:00,400\nHello\n"), 0).unwrap();
+    for f in Format::ALL.iter().filter(|f| f.is_available()) {
+        let path = dir().join(format!("all-{}{}{}", f.name(), if f.is_sequence() { "" } else { "." }, if f.is_sequence() { "" } else { f.extension() }));
+        let mut s = ExportSettings::new(path.clone(), *f, (640, 360), (0, 12));
+        s.subtitles = Subtitles::Track;
+        export(&p, 0, &s, &PcmStore::new(), &engine(), &AtomicBool::new(false), |_| ()).unwrap_or_else(|e| panic!("{f:?}: {e}"));
+        let shown = if f.is_sequence() {
+            let mut files: Vec<_> = std::fs::read_dir(&path).unwrap().flatten().map(|f| f.path()).collect();
+            files.sort();
+            assert_eq!(files.len(), 12, "{f:?}");
+            files.remove(0)
+        } else {
+            path
+        };
+        let item = probe(&shown).unwrap_or_else(|e| panic!("{f:?}: {e}"));
+        assert_eq!((item.has_audio, item.kind != MediaKind::Audio), (f.has_sound(), f.has_picture()), "{f:?}");
+        if !f.has_picture() {
+            continue;
+        }
+        assert_eq!((item.width, item.height), (640, 360), "{f:?}");
+        assert_eq!(item.depth > 8, f.is_deep(), "{f:?}");
+        let mut pool = FramePool::new(1, 1 << 20);
+        let d = eight(&pool.get(&item, 0, 640, 360).unwrap());
+        let at = |x: usize| [0, 1, 2, 3].map(|c| d[(100 * 640 + x) * 4 + c] as i32);
+        let (left, right) = (at(100), at(500));
+        assert!((0..3).all(|c| (right[c] - [200, 150, 120][c]).abs() <= 5), "{f:?}: {right:?}");
+        assert!(left[3] == if f.has_alpha() { 0 } else { 255 }, "{f:?}: {left:?}");
+    }
+}
+
+#[test]
+fn deep_colour_survives_a_grade() {
+    // A dark ramp stretched four times shows more steps than 8 bits would have.
+    let ramp = "geq=r='X*64':g='X*64':b='X*64'";
+    let src = make(
+        "ramp10.mkv",
+        &["-f", "lavfi", "-i", &format!("nullsrc=s=256x144:r=24:d=1,format=gbrp16le,{ramp}"), "-c:v", "ffv1", "-pix_fmt", "gbrp10le"],
+    );
+    let (mut p, m) = project(&src);
+    let t = p.timeline_mut();
+    (t.width, t.height) = (256, 144);
+    let id = place(&mut p, m, (0, 10), 0)[0];
+    p.timeline_mut().clip_mut(id).unwrap().grade.node_mut(0).params.set(ParamId::GainY, 0, 4.0);
+    let out = run(&p, "ramp-out.mov", Format::ProResHq);
+    let item = probe(&out).unwrap();
+    let mut pool = FramePool::new(1, 1 << 20);
+    let f = pool.get(&item, 0, 256, 144).unwrap();
+    assert!(f.deep);
+    let row: std::collections::BTreeSet<u16> =
+        (0..256).map(|x| u16::from_le_bytes([f.data[(72 * 256 + x) * 8 + 2], f.data[(72 * 256 + x) * 8 + 3]]) >> 6).collect();
+    assert!(row.len() > 180, "{} steps", row.len());
 }
 
 #[test]
@@ -234,7 +353,7 @@ fn picture_and_sound_stay_together() {
     let out = probe(&run(&p, "sync-out.mov", Format::ProResHq)).unwrap();
     let mut pool = FramePool::new(1, 1 << 20);
     let bright: Vec<i64> = (0..120)
-        .filter(|i| pool.get(&out, out.fps.frames_to_us(*i), 160, 90).unwrap().data[4 * 8000] > 128)
+        .filter(|i| eight(&pool.get(&out, out.fps.frames_to_us(*i), 160, 90).unwrap())[4 * 8000] > 128)
         .collect();
     assert_eq!(bright, [108]);
     let pcm = PcmStore::new().open(&out);
@@ -252,16 +371,9 @@ fn a_cancelled_or_refused_export_leaves_files_alone() {
     place(&mut p, m, (0, 100), 0);
     let path = dir().join("keep.mp4");
     std::fs::write(&path, "old").unwrap();
-    let mut s = ExportSettings {
-        path: path.clone(),
-        format: Format::H264,
-        quality: Quality::Small,
-        width: 320,
-        height: 180,
-        range: (0, 100),
-    };
+    let mut s = ExportSettings::new(path.clone(), Format::H264, (320, 180), (0, 100));
     let cancel = AtomicBool::new(false);
-    let r = export(&p, 0, &s, &PcmStore::new(), &cancel, |x| {
+    let r = export(&p, 0, &s, &PcmStore::new(), &engine(), &cancel, |x| {
         if x.done == 5 {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed)
         }
@@ -271,6 +383,6 @@ fn a_cancelled_or_refused_export_leaves_files_alone() {
     let left = std::fs::read_dir(dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(".keep."));
     assert_eq!(left.count(), 0);
     s.path = src.clone();
-    let r = export(&p, 0, &s, &PcmStore::new(), &AtomicBool::new(false), |_| ());
+    let r = export(&p, 0, &s, &PcmStore::new(), &engine(), &AtomicBool::new(false), |_| ());
     assert!(matches!(r, Err(ExportError::Failed(e)) if e.contains("source file")));
 }

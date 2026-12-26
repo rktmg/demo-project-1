@@ -30,7 +30,8 @@ impl Interp {
         }
     }
 
-    fn shape(self, t: f64) -> f64 {
+    /// Way covered at a part of the time.
+    pub fn at(self, t: f64) -> f64 {
         // Cubic Bezier with handles a third of the segment long: flat handles ease.
         match self {
             Interp::Linear => t,
@@ -84,7 +85,7 @@ impl Anim {
         let a = &self.keys[i - 1];
         let Some(b) = self.keys.get(i) else { return a.value };
         let t = (frame - a.frame as f64) / (b.frame - a.frame) as f64;
-        a.value + (b.value - a.value) * a.interp.shape(t)
+        a.value + (b.value - a.value) * a.interp.at(t)
     }
 
     pub fn key_at(&self, frame: i64) -> Option<usize> {

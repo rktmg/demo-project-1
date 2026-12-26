@@ -2,6 +2,7 @@
 use crate::tools::{command, last_lines, Tool};
 use serde_json::Value;
 use std::path::Path;
+use yc_core::time::parse_timecode_of;
 use yc_core::{MediaItem, MediaKind, Rational};
 
 fn rate(v: &Value) -> Option<Rational> {
@@ -40,6 +41,21 @@ fn frame_rate(nominal: Option<Rational>, average: Option<Rational>) -> Rational 
     if near(best.as_f64(), avg.as_f64()) < 0.03 || avg.as_f64() > 240.0 { best } else { avg }
 }
 
+/// Bits per channel, from the name of the pixel format.
+fn depth(v: &Value) -> u8 {
+    let name = v["pix_fmt"].as_str().unwrap_or("");
+    let bits = |b: &str| name.contains(&format!("p{b}")) || name.ends_with(&format!("{b}le")) || name.ends_with(&format!("{b}be"));
+    if name.contains("f32") || bits("16") || name.contains("rgb48") || name.contains("rgba64") {
+        16
+    } else if bits("12") {
+        12
+    } else if bits("10") {
+        10
+    } else {
+        8
+    }
+}
+
 /// Reads what the editor needs to know about a file. The item has no id yet.
 pub fn probe(path: &Path) -> Result<MediaItem, String> {
     let shown = path.display();
@@ -66,22 +82,10 @@ pub fn probe(path: &Path) -> Result<MediaItem, String> {
     let duration = seconds(&json["format"]["duration"])
         .or_else(|| streams.iter().filter_map(|s| seconds(&s["duration"])).reduce(f64::max));
 
-    let mut item = MediaItem {
-        id: 0,
-        path: path.to_path_buf(),
-        relative: None,
-        name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        kind: MediaKind::Audio,
-        duration_us: (duration.unwrap_or(0.0) * 1e6).round() as i64,
-        width: 0,
-        height: 0,
-        fps: Rational::new(25, 1),
-        has_audio: audio.is_some(),
-        channels: audio.and_then(|a| a["channels"].as_u64()).unwrap_or(0) as u32,
-        codec: String::new(),
-        bin: String::new(),
-        bt601: false,
-    };
+    let mut item = MediaItem::stub(path.to_path_buf(), MediaKind::Audio);
+    item.duration_us = (duration.unwrap_or(0.0) * 1e6).round() as i64;
+    item.has_audio = audio.is_some();
+    item.channels = audio.and_then(|a| a["channels"].as_u64()).unwrap_or(0) as u32;
     if let Some(v) = video {
         let (mut w, mut h) =
             (v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0));
@@ -118,6 +122,19 @@ pub fn probe(path: &Path) -> Result<MediaItem, String> {
             item.has_audio = false;
         }
         item.codec = codec(v);
+        item.depth = depth(v);
+        let format = v["pix_fmt"].as_str().unwrap_or("");
+        item.alpha = ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "pal8", "vuya", "ayuv"].iter().any(|a| format.starts_with(a));
+        item.space = match v["color_transfer"].as_str() {
+            Some("smpte2084") => 3,
+            Some("arib-std-b67") => 4,
+            _ => 0,
+        };
+        let tag = |s: &Value| s["tags"]["timecode"].as_str().map(String::from);
+        let tc = tag(v).or_else(|| tag(&json["format"])).or_else(|| streams.iter().find_map(tag));
+        if let Some(tc) = tc {
+            item.start_timecode = parse_timecode_of(&tc, item.fps, tc.contains(';')).unwrap_or(0);
+        }
     } else if let Some(a) = audio {
         item.codec = codec(a);
         if item.duration_us == 0 {
@@ -132,6 +149,13 @@ pub fn probe(path: &Path) -> Result<MediaItem, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixel_formats_tell_their_depth() {
+        let d = |n: &str| depth(&serde_json::json!({ "pix_fmt": n }));
+        assert_eq!((d("yuv420p"), d("yuv422p10le"), d("p010le"), d("yuv444p12le"), d("rgba64be"), d("nv12")), (8, 10, 10, 12, 16, 8));
+        assert_eq!((d("yuv410p"), d("gbrpf32le"), d("gray16le")), (8, 16, 16));
+    }
 
     #[test]
     fn odd_rates_become_usable_ones() {

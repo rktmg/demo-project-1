@@ -15,7 +15,7 @@ pub struct Shot {
 pub enum Layer {
     Clip(Shot),
     /// `progress` runs from just above 0 to just below 1. A missing side is empty.
-    Transition { kind: TransitionKind, progress: f64, from: Option<Shot>, to: Option<Shot> },
+    Transition { kind: TransitionKind, reverse: bool, progress: f64, from: Option<Shot>, to: Option<Shot> },
 }
 
 fn shot(clip: &Arc<Clip>, frame: i64) -> Option<Shot> {
@@ -37,14 +37,14 @@ pub fn track_layer(track: &Track, frame: i64) -> Option<Layer> {
             };
             if frame >= a && frame < a + t.duration {
                 let progress = ((frame - a) as f64 + 0.5) / t.duration as f64;
-                return Some(Layer::Transition { kind: t.kind, progress, from, to: shot(c, frame) });
+                return Some(Layer::Transition { kind: t.kind, reverse: t.reverse, progress, from, to: shot(c, frame) });
             }
         }
         if let Some(t) = c.transition_out {
             let a = c.end() - t.duration;
             if frame >= a && frame < c.end() {
                 let progress = ((frame - a) as f64 + 0.5) / t.duration as f64;
-                return Some(Layer::Transition { kind: t.kind, progress, from: shot(c, frame), to: None });
+                return Some(Layer::Transition { kind: t.kind, reverse: t.reverse, progress, from: shot(c, frame), to: None });
             }
         }
     }

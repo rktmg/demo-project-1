@@ -7,12 +7,16 @@
 
 mod pcm;
 mod probe;
+mod proxy;
+mod sync;
 mod thumbs;
 mod tools;
 mod video;
 
 pub use pcm::{Pcm, PcmStore, PEAK_SAMPLES};
 pub use probe::probe;
+pub use proxy::{make_proxy, proxy_file, scene_cuts};
+pub use sync::offset_between;
 pub use thumbs::{Thumbs, THUMB_HEIGHT};
-pub use tools::{cache_dir, command, encoders, ffmpeg_version, last_lines, Tool};
+pub use tools::{cache_dir, command, encoders, ffmpeg_version, last_lines, set_decoding, Decoding, Tool};
 pub use video::{Frame, FramePool};

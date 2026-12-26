@@ -39,7 +39,7 @@ fn make(key: &Key, width: usize) -> Option<Arc<Frame>> {
     c.arg("-i").arg(&key.0).args(["-map", "0:V:0", "-frames:v", "1", "-an", "-vf", &filter]);
     let out = c.args(["-f", "rawvideo", "-"]).output().ok()?;
     (out.stdout.len() == width * THUMB_HEIGHT * 4)
-        .then(|| Arc::new(Frame { w: width, h: THUMB_HEIGHT, data: out.stdout }))
+        .then(|| Arc::new(Frame { w: width, h: THUMB_HEIGHT, deep: false, data: out.stdout }))
 }
 
 fn work(shared: Weak<(Mutex<State>, Condvar)>, notify: Arc<Notify>) {
