@@ -136,16 +136,14 @@ impl AudioOut {
 /// Tries every way to the sound system until one really takes samples. Some open without an
 /// error and then never ask for anything.
 fn open_any(queue: &Arc<Mutex<Queue>>, failed: &Arc<AtomicBool>) -> Option<cpal::Stream> {
-    let first = cpal::default_host().id();
-    let mut ways = vec![(first, cpal::BufferSize::Default)];
     #[cfg(target_os = "linux")]
-    {
-        ways = vec![
-            (cpal::HostId::Alsa, cpal::BufferSize::Default),
-            (cpal::HostId::PulseAudio, cpal::BufferSize::Fixed(1024)),
-            (cpal::HostId::PulseAudio, cpal::BufferSize::Default),
-        ];
-    }
+    let ways = [
+        (cpal::HostId::Alsa, cpal::BufferSize::Default),
+        (cpal::HostId::PulseAudio, cpal::BufferSize::Fixed(1024)),
+        (cpal::HostId::PulseAudio, cpal::BufferSize::Default),
+    ];
+    #[cfg(not(target_os = "linux"))]
+    let ways = [(cpal::default_host().id(), cpal::BufferSize::Default)];
     for (host, buffer) in ways {
         failed.store(false, Ordering::Release);
         *queue.lock() = Queue::default();
