@@ -377,6 +377,59 @@ fn pages_menus_and_inspector_open() {
 }
 
 #[test]
+fn grading_with_nodes_windows_tracker_and_stills() {
+    let mut u = Ui::edited();
+    u.app().go(10);
+    u.h.get_by_label("Color page").click();
+    u.steps(6);
+    // Two serial nodes, the second with a window around the middle.
+    u.key(Key::S, Modifiers::ALT);
+    assert_eq!(u.app().color.node, 1);
+    u.app().color.palette = crate::ui::color::Palette::Window;
+    u.steps(2);
+    u.h.get_by_label("Add a circle").click();
+    u.steps(4);
+    let node = |u: &mut Ui, i: usize| u.app().t().video[0].clips[0].grade.nodes[i].clone();
+    assert_eq!(node(&mut u, 1).windows.len(), 1);
+    // The right handle makes it wider: the mouse goes 40 pixels, both sides follow.
+    let before = node(&mut u, 1).windows[0].at(WindowValue::Width, 10);
+    let from = u.h.get_by_label("Window handle 1").rect().center();
+    u.drag(from, from + vec2(40.0, 0.0));
+    let after = node(&mut u, 1).windows[0].at(WindowValue::Width, 10);
+    assert!(after > before + 0.05, "{before} {after}");
+    assert_eq!(u.app().doc.undo_name(), Some("Shape Window"));
+    // Follow the pattern under it.
+    u.app().color.palette = crate::ui::color::Palette::Tracker;
+    u.steps(2);
+    u.h.get_by_label("Track forward").click();
+    u.steps(2);
+    u.wait("the tracker", |a| a.jobs.is_empty());
+    let track = node(&mut u, 1).windows[0].track.clone().expect("a track");
+    assert!(track.first == 10 && track.steps.len() > 5, "{} steps", track.steps.len());
+    // A still keeps the grade; the wheel and the reset work on the chosen node.
+    u.key(Key::G, Modifiers::COMMAND | Modifiers::ALT);
+    assert_eq!(u.app().doc.project().stills.len(), 1);
+    assert_eq!(u.app().doc.project().stills[0].grade.nodes.len(), 2);
+    let wheel = u.h.get_by_label("Lift wheel").rect().center();
+    u.drag(wheel, wheel + vec2(-20.0, -20.0));
+    assert!(node(&mut u, 1).params.at(ParamId::LiftR, 0) > 0.0);
+    u.key(Key::D, Modifiers::COMMAND);
+    assert!(!node(&mut u, 1).enabled && node(&mut u, 0).enabled);
+    // The next click in the picture sets the qualifier.
+    u.app().color.palette = crate::ui::color::Palette::Qualifier;
+    u.app().color.picking = true;
+    u.steps(3);
+    let p = pos2(560.0, 200.0);
+    u.click(p, NO);
+    u.wait("the eyedropper", |a| a.jobs.is_empty());
+    assert!(node(&mut u, 1).qualifier.is_some_and(|q| q.enabled));
+    for (_, _, name) in crate::ui::color::PALETTES {
+        u.h.get_by_label(name).click();
+        u.steps(3);
+    }
+}
+
+#[test]
 fn library_items_land_on_the_timeline() {
     let mut u = Ui::edited();
     u.app().go(10);

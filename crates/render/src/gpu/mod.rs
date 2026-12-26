@@ -684,13 +684,20 @@ impl Gpu {
         let mut now = t.clone();
         for stage in &program.stages {
             let base = now.clone();
-            for (i, n) in stage.iter().enumerate() {
-                let key = n.has_key().then(|| {
+            let key_of = |n: &Node| {
+                n.has_key().then(|| {
                     self.key(&base, n).unwrap_or_else(|| match self.download(&base) {
                         Some(i) => self.upload(&n.key(&i)),
                         None => self.empty.clone(),
                     })
-                });
+                })
+            };
+            if let Some(n) = stage.iter().find(|n| n.show.is_some()) {
+                let key = key_of(n).unwrap_or_else(|| self.solid(t.size().0, t.size().1, [1.0; 4]));
+                return self.pass("shown", &[&now, &key], &[(n.show == Some(yc_core::Show::Key)) as u8 as f32]);
+            }
+            for (i, n) in stage.iter().enumerate() {
+                let key = key_of(n);
                 let mut work = base.clone();
                 let h = t.size().1 as f64;
                 if n.detail != 0.0 {
@@ -922,6 +929,11 @@ mod tests {
             }
             check(&format!("window {s:?}"), &a);
         }
+        for s in [yc_core::Show::Selection, yc_core::Show::Key] {
+            a.node_mut(0).show = Some(s);
+            check("selection", &a);
+        }
+        a.node_mut(0).show = None;
         let i = a.add(0, Join::Parallel);
         a.nodes[i].params.set(ParamId::OffsetG, 0, 0.1);
         let i = a.add(i, Join::Layer);

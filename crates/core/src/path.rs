@@ -150,6 +150,15 @@ impl Motion {
         self.steps[(frame - self.first).clamp(0, self.steps.len() as i64 - 1) as usize]
     }
 
+    /// Where a point that is at `p` in a frame came from; the inverse of `carry`.
+    pub fn uncarry(&self, p: (f32, f32), frame: i64) -> (f32, f32) {
+        let s = self.at(frame);
+        let (sin, cos) = s.angle.to_radians().sin_cos();
+        let k = 1.0 / s.scale.max(1e-4);
+        let (x, y) = (p.0 - self.origin.0 - s.x, p.1 - self.origin.1 - s.y);
+        (self.origin.0 + (x * cos + y * sin) * k, self.origin.1 + (-x * sin + y * cos) * k)
+    }
+
     /// Where a point (in picture heights from the centre) went by a frame.
     pub fn carry(&self, p: (f32, f32), frame: i64) -> (f32, f32) {
         let s = self.at(frame);
@@ -184,5 +193,7 @@ mod tests {
         assert_eq!(m.carry((0.6, 0.0), 0), (0.6, 0.0));
         let p = m.carry((0.6, 0.0), 3);
         assert!((p.0 - 0.6).abs() < 1e-6 && (p.1 - 0.2).abs() < 1e-6, "{p:?}");
+        let q = m.uncarry(p, 3);
+        assert!((q.0 - 0.6).abs() < 1e-6 && q.1.abs() < 1e-6, "{q:?}");
     }
 }

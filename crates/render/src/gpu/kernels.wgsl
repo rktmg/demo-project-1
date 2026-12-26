@@ -876,6 +876,13 @@ fn e_grade(p: vec2<f32>) -> vec4<f32> {
   }
   return vec4(so_far.rgb + (o.rgb - here(B, p).rgb) * k, so_far.a);
 }
+fn e_shown(p: vec2<f32>) -> vec4<f32> {
+  let c = here(A, p);
+  let k = here(B, p).a;
+  if (P[0] > 0.5) { return vec4(k, k, k, 1.0); }
+  let grey = min(luma(c.rgb) * 0.5 + 0.25 * c.a, 1.0);
+  return vec4(mix(vec3(grey), c.rgb, k), c.a);
+}
 fn e_detail(p: vec2<f32>) -> vec4<f32> {
   let q = here(A, p);
   let b = luma(here(B, p).rgb);

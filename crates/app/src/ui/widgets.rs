@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Small controls shared by the panels: drawn icons, section headers, parameter rows.
 
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui};
 use yc_core::{Anim, Interp};
@@ -37,6 +38,37 @@ pub enum Icon {
     Trash,
     Power,
     Sync,
+    Eyedropper,
+    Circle,
+    Square,
+    Gradient,
+    Pen,
+    Curve,
+    Wheel,
+    Key,
+    Target,
+    Drop,
+    Camera,
+    Grid,
+    List,
+    Star,
+    Gear,
+    Search,
+    Folder,
+    Full,
+    Mic,
+    Record,
+    Text,
+    Node,
+    Speaker,
+    Wave,
+    Up,
+    Down,
+    Copy,
+    Save,
+    Cube,
+    Split,
+    Bars,
 }
 
 fn line(p: &egui::Painter, pts: &[Pos2], c: Color32, w: f32) {
@@ -180,6 +212,145 @@ pub fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, c: Color32) {
             arc(8.0, 8.6, 4.6, -55.0, 235.0);
             path(&[(8.0, 2.4), (8.0, 7.8)]);
         }
+        Icon::Eyedropper => {
+            path(&[(3.0, 13.0), (3.6, 10.6), (9.0, 5.2), (10.8, 7.0), (5.4, 12.4), (3.0, 13.0)]);
+            p.circle_filled(at(11.6, 4.4), 2.3 * s, c);
+        }
+        Icon::Circle => arc(8.0, 8.0, 5.0, 0.0, 360.0),
+        Icon::Square => path(&[(3.0, 4.0), (13.0, 4.0), (13.0, 12.0), (3.0, 12.0), (3.0, 3.4)]),
+        Icon::Gradient => {
+            path(&[(2.6, 11.0), (13.4, 5.0)]);
+            path(&[(4.0, 13.4), (13.4, 8.4)]);
+            bar(7.0, 2.4, 2.0, 2.0);
+        }
+        Icon::Pen => {
+            path(&[(8.0, 2.4), (11.6, 9.0), (8.0, 13.6), (4.4, 9.0), (8.0, 2.4)]);
+            path(&[(8.0, 13.4), (8.0, 8.4)]);
+            p.circle_filled(at(8.0, 8.0), 1.1 * s, c);
+        }
+        Icon::Curve => {
+            path(&[(3.0, 13.0), (5.4, 11.6), (7.0, 8.4), (9.4, 5.0), (13.0, 3.0)]);
+            path(&[(3.0, 3.0), (3.0, 13.0), (13.0, 13.0)]);
+        }
+        Icon::Wheel => {
+            arc(8.0, 8.0, 5.4, 0.0, 360.0);
+            p.circle_filled(at(9.4, 6.4), 1.5 * s, c);
+        }
+        Icon::Key => {
+            arc(5.4, 8.0, 2.6, 0.0, 360.0);
+            path(&[(8.0, 8.0), (13.6, 8.0), (13.6, 10.6)]);
+            path(&[(11.2, 8.0), (11.2, 10.0)]);
+        }
+        Icon::Target => {
+            arc(8.0, 8.0, 4.2, 0.0, 360.0);
+            path(&[(8.0, 1.8), (8.0, 5.4)]);
+            path(&[(8.0, 10.6), (8.0, 14.2)]);
+            path(&[(1.8, 8.0), (5.4, 8.0)]);
+            path(&[(10.6, 8.0), (14.2, 8.0)]);
+        }
+        Icon::Drop => {
+            path(&[(8.0, 2.4), (5.0, 7.0)]);
+            path(&[(8.0, 2.4), (11.0, 7.0)]);
+            arc(8.0, 9.4, 3.8, -40.0, 220.0);
+        }
+        Icon::Camera => {
+            path(&[(2.4, 5.0), (5.4, 5.0), (6.4, 3.4), (9.6, 3.4), (10.6, 5.0), (13.6, 5.0), (13.6, 12.6), (2.4, 12.6), (2.4, 4.4)]);
+            arc(8.0, 8.6, 2.3, 0.0, 360.0);
+        }
+        Icon::Grid => {
+            for x in [3.0, 9.0] {
+                for y in [3.0, 9.0] {
+                    bar(x, y, 4.2, 4.2);
+                }
+            }
+        }
+        Icon::List => {
+            for y in [3.4, 7.2, 11.0] {
+                bar(2.6, y, 1.8, 1.7);
+                bar(5.8, y, 7.6, 1.7);
+            }
+        }
+        Icon::Star => {
+            let v: Vec<Pos2> = (0..10)
+                .map(|i| {
+                    let (a, r) = ((i as f32 * 36.0 - 90.0).to_radians(), if i % 2 == 0 { 6.0 } else { 2.6 });
+                    at(8.0 + r * a.cos(), 8.4 + r * a.sin())
+                })
+                .collect();
+            // Star shapes are not convex: a fan of triangles from the middle fills them.
+            for i in 0..10 {
+                p.add(Shape::convex_polygon(vec![at(8.0, 8.4), v[i], v[(i + 1) % 10]], c, Stroke::NONE));
+            }
+        }
+        Icon::Gear => {
+            arc(8.0, 8.0, 3.8, 0.0, 360.0);
+            for i in 0..8 {
+                let a = (i as f32 * 45.0).to_radians();
+                path(&[(8.0 + 4.0 * a.cos(), 8.0 + 4.0 * a.sin()), (8.0 + 6.0 * a.cos(), 8.0 + 6.0 * a.sin())]);
+            }
+        }
+        Icon::Search => {
+            arc(7.0, 7.0, 4.0, 0.0, 360.0);
+            path(&[(10.0, 10.0), (13.6, 13.6)]);
+        }
+        Icon::Folder => path(&[(2.4, 12.6), (2.4, 4.0), (6.4, 4.0), (7.6, 5.6), (13.6, 5.6), (13.6, 12.6), (2.0, 12.6)]),
+        Icon::Full => {
+            path(&[(2.6, 6.0), (2.6, 2.6), (6.0, 2.6)]);
+            path(&[(10.0, 2.6), (13.4, 2.6), (13.4, 6.0)]);
+            path(&[(13.4, 10.0), (13.4, 13.4), (10.0, 13.4)]);
+            path(&[(6.0, 13.4), (2.6, 13.4), (2.6, 10.0)]);
+        }
+        Icon::Mic => {
+            bar(6.4, 2.2, 3.2, 7.0);
+            arc(8.0, 7.6, 4.2, 0.0, 180.0);
+            path(&[(8.0, 11.8), (8.0, 14.0)]);
+        }
+        Icon::Record => drop(p.circle_filled(at(8.0, 8.0), 4.6 * s, c)),
+        Icon::Text => {
+            path(&[(3.4, 5.0), (3.4, 3.2), (12.6, 3.2), (12.6, 5.0)]);
+            path(&[(8.0, 3.2), (8.0, 13.0)]);
+            path(&[(6.0, 13.0), (10.0, 13.0)]);
+        }
+        Icon::Node => {
+            path(&[(2.0, 5.0), (7.0, 5.0), (7.0, 11.0), (2.0, 11.0), (2.0, 4.6)]);
+            path(&[(7.0, 8.0), (10.0, 8.0)]);
+            path(&[(10.0, 6.0), (14.0, 6.0), (14.0, 10.0), (10.0, 10.0), (10.0, 5.6)]);
+        }
+        Icon::Speaker => {
+            p.add(Shape::convex_polygon(vec![at(2.6, 6.2), at(5.0, 6.2), at(8.4, 3.0), at(8.4, 13.0), at(5.0, 9.8), at(2.6, 9.8)], c, Stroke::NONE));
+            arc(8.4, 8.0, 3.0, -50.0, 50.0);
+            arc(8.4, 8.0, 5.4, -50.0, 50.0);
+        }
+        Icon::Wave => {
+            for (x, h) in [(2.6, 3.0), (5.0, 8.0), (7.4, 5.0), (9.8, 10.0), (12.2, 4.0)] {
+                bar(x, 8.0 - h / 2.0, 1.5, h);
+            }
+        }
+        Icon::Up => path(&[(3.5, 10.0), (8.0, 5.5), (12.5, 10.0)]),
+        Icon::Down => path(&[(3.5, 6.0), (8.0, 10.5), (12.5, 6.0)]),
+        Icon::Copy => {
+            path(&[(5.6, 5.6), (13.0, 5.6), (13.0, 13.4), (5.6, 13.4), (5.6, 5.0)]);
+            path(&[(10.4, 5.4), (10.4, 2.6), (3.0, 2.6), (3.0, 10.4), (5.4, 10.4)]);
+        }
+        Icon::Save => {
+            path(&[(3.0, 3.0), (11.0, 3.0), (13.0, 5.0), (13.0, 13.0), (3.0, 13.0), (3.0, 2.4)]);
+            bar(5.6, 9.0, 4.8, 4.0);
+            bar(6.0, 3.0, 4.0, 2.6);
+        }
+        Icon::Cube => {
+            path(&[(8.0, 2.4), (13.0, 5.0), (13.0, 11.0), (8.0, 13.6), (3.0, 11.0), (3.0, 5.0), (8.0, 2.4)]);
+            path(&[(3.0, 5.0), (8.0, 7.8), (13.0, 5.0)]);
+            path(&[(8.0, 7.8), (8.0, 13.6)]);
+        }
+        Icon::Split => {
+            path(&[(3.0, 3.6), (13.0, 3.6), (13.0, 12.4), (3.0, 12.4), (3.0, 3.0)]);
+            bar(3.0, 3.6, 5.0, 8.8);
+        }
+        Icon::Bars => {
+            for (i, y) in [4.0, 7.2, 10.4].into_iter().enumerate() {
+                bar(3.0, y, [10.0, 6.0, 8.0][i], 1.6);
+            }
+        }
     }
 }
 
@@ -191,6 +362,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> Response {
 pub fn sized_icon(ui: &mut Ui, icon: Icon, on: bool, tip: &str, size: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
     let enabled = ui.is_enabled();
+    let tip = tr(tip);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, tip));
     let back = if resp.is_pointer_button_down_on() {
         ACCENT_DARK
@@ -223,7 +395,7 @@ pub fn panel_title(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
     egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.set_min_height(22.0);
-            ui.label(egui::RichText::new(title).strong().color(BRIGHT));
+            ui.label(egui::RichText::new(tr(title)).strong().color(BRIGHT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
         });
     });
@@ -243,6 +415,7 @@ impl Named for Response {
 
 /// A tab in a row of tabs.
 pub fn tab(ui: &mut Ui, text: &str, on: bool) -> Response {
+    let text = tr(text);
     let font = FontId::proportional(12.5);
     let g = ui.painter().layout_no_wrap(text.into(), font, if on { BRIGHT } else { DIM });
     let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0, 10.0), Sense::click());
@@ -367,6 +540,7 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
 
 /// The name at the start of a row, always as wide, so the values line up.
 pub fn name(ui: &mut Ui, text: &str) {
+    let text = tr(text);
     let (r, _) = ui.allocate_exact_size(vec2(84.0, 18.0), Sense::hover());
     let g = fit_text(ui.painter(), text, FontId::proportional(12.0), DIM, r.width());
     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, DIM);
@@ -374,7 +548,7 @@ pub fn name(ui: &mut Ui, text: &str) {
 
 /// A section that folds; the body gets the full width.
 pub fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
-    let head = egui::RichText::new(title).strong().color(TEXT);
+    let head = egui::RichText::new(tr(title)).strong().color(TEXT);
     egui::CollapsingHeader::new(head).default_open(true).show_unindented(ui, |ui| {
         ui.add_space(2.0);
         body(ui);

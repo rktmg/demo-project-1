@@ -2,14 +2,17 @@
 pub mod color;
 pub mod deliver;
 pub mod dialogs;
+pub mod gallery;
 pub mod inspector;
 pub mod keys;
 pub mod mixer;
+pub mod nodes;
 pub mod pool;
 pub mod timeline;
 pub mod top;
 pub mod viewer;
 pub mod widgets;
+pub mod windows;
 
 use crate::app::{App, Page};
 use crate::theme;
@@ -63,17 +66,34 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         Page::Color => {
             Panel::bottom("grade")
                 .resizable(true)
-                .default_size(300.0)
-                .size_range(250.0..=(height - 160.0).max(251.0))
+                .default_size(296.0)
+                .size_range(230.0..=(height - 160.0).max(231.0))
                 .frame(panel)
-                .show(ui, |ui| fill(ui, |ui| color::controls(app, ui)));
+                .show(ui, |ui| {
+                    fill(ui, |ui| {
+                        let full = ui.available_rect_before_wrap();
+                        let w = (full.width() * 0.24).clamp(220.0, 460.0);
+                        let split = full.right() - w;
+                        let left = egui::Rect::from_min_max(full.min, egui::pos2(split - 1.0, full.bottom()));
+                        let right = egui::Rect::from_min_max(egui::pos2(split + 1.0, full.top()), full.max);
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| color::palettes(app, ui));
+                        ui.painter().vline(split, full.y_range(), egui::Stroke::new(2.0, theme::LINE));
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| color::scopes(app, ui));
+                    })
+                });
             Panel::bottom("strip").exact_size(84.0).frame(panel).show(ui, |ui| fill(ui, |ui| color::clip_strip(app, ui)));
-            Panel::right("scopes")
+            Panel::left("gallery")
+                .resizable(true)
+                .default_size(226.0)
+                .size_range(120.0..=460.0)
+                .frame(panel)
+                .show(ui, |ui| fill(ui, |ui| gallery::show(app, ui)));
+            Panel::right("nodes")
                 .resizable(true)
                 .default_size(400.0)
-                .size_range(220.0..=700.0)
+                .size_range(200.0..=800.0)
                 .frame(panel)
-                .show(ui, |ui| fill(ui, |ui| color::scopes(app, ui)));
+                .show(ui, |ui| fill(ui, |ui| nodes::show(app, ui)));
             egui::CentralPanel::no_frame()
                 .frame(Frame::new().fill(theme::BACK))
                 .show(ui, |ui| fill(ui, |ui| viewer::timeline(app, ui)));

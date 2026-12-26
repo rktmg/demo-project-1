@@ -382,13 +382,20 @@ impl Tracker {
 
     /// The movement so far as a step of a [`Motion`], in picture heights around the centre.
     pub fn moved(&self) -> Step {
+        self.moved_after(Step::default(), self.centre)
+    }
+
+    /// The same behind a step an earlier track found, around that track's `origin` (in pixels).
+    pub fn moved_after(&self, before: Step, origin: (f32, f32)) -> Step {
         let h = self.last.size().1 as f32;
-        let to = self.total.apply(self.centre);
+        // The origin went to `at` before, and on from there.
+        let at = (origin.0 + before.x * h, origin.1 + before.y * h);
+        let to = self.total.apply(at);
         Step {
-            x: (to.0 - self.centre.0) / h,
-            y: (to.1 - self.centre.1) / h,
-            scale: self.total.a.hypot(self.total.b),
-            angle: self.total.b.atan2(self.total.a).to_degrees(),
+            x: (to.0 - origin.0) / h,
+            y: (to.1 - origin.1) / h,
+            scale: before.scale * self.total.a.hypot(self.total.b),
+            angle: before.angle + self.total.b.atan2(self.total.a).to_degrees(),
         }
     }
 }

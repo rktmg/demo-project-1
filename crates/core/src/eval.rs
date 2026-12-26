@@ -86,6 +86,7 @@ fn add_print(out: &mut Print, p: &Project, t: &Timeline, frame: i64, only: Optio
     out.rest.extend([t.width as i64, t.height as i64, t.fps.num, t.fps.den, t.blanking.to_bits() as i64].iter().flat_map(|v| v.to_le_bytes()));
     if !t.grade.is_neutral() {
         out.rest.extend(serde_json::to_vec(&t.grade).unwrap_or_default());
+        out.rest.extend(t.grade.nodes.iter().map(|n| n.show.map_or(9, |s| s as u8)));
     }
     let tracks = t.video.iter().enumerate().filter(|(i, t)| only.map_or(t.enabled, |o| o == *i)).map(|t| t.1);
     let titles = t.subtitle.iter().filter(|t| t.enabled && depth == 0);

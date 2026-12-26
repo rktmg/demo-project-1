@@ -8,7 +8,7 @@ use crate::image::*;
 use crate::lut::{self, Cube};
 use std::sync::Arc;
 use yc_core::path::AnimPath;
-use yc_core::{BlendMode, Combine, Grade, GradeNode, HueCurve, Join, ParamId, Qualifier, WindowShape, WindowValue};
+use yc_core::{BlendMode, Combine, Grade, GradeNode, HueCurve, Join, ParamId, Qualifier, Show, WindowShape, WindowValue};
 
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// The tone tables cover -0.5 to 1.5; beyond that they go on in a straight line.
@@ -100,6 +100,7 @@ pub struct Node {
     pub shapes: Vec<Shape>,
     pub gain: f32,
     pub outside: bool,
+    pub show: Option<Show>,
     /// Sigma of the blur, amount of sharpening, amount of midtone detail.
     pub soften: f32,
     pub crisp: f32,
@@ -120,11 +121,16 @@ impl Program {
         let stages = g
             .stages()
             .into_iter()
-            .map(|s| s.into_iter().map(|i| &g.nodes[i]).filter(|n| n.enabled && !n.is_neutral()))
+            .map(|s| s.into_iter().map(|i| &g.nodes[i]).filter(|n| n.show.is_some() || n.enabled && !n.is_neutral()))
             .map(|s| s.map(|n| Node::of(n, frame, w, h)).collect::<Vec<_>>())
             .filter(|s| !s.is_empty())
             .collect();
         Some(Self { stages })
+    }
+
+    /// Works on a picture on the processor.
+    pub fn apply(&self, img: &mut Image) {
+        apply(img, self);
     }
 
     /// The colour changes alone, without keys and blurs, for baking into a table.
@@ -242,6 +248,7 @@ impl Node {
             shapes: n.windows.iter().filter(|w| w.enabled).map(|w| shape(w, frame, aspect, h as f32)).collect(),
             gain: v(KeyGain),
             outside: n.outside,
+            show: n.show,
             soften: v(Soften) * 0.4 * px,
             crisp: v(Crisp) / 40.0,
             detail: v(MidDetail) / 100.0,
@@ -386,6 +393,20 @@ fn shape(win: &yc_core::Window, frame: i64, aspect: f32, height: f32) -> Shape {
     }
 }
 
+/// Accepts the pixels a window covers at a frame, without its track; for trackers.
+pub fn window_area(win: &yc_core::Window, frame: i64, w: usize, h: usize) -> Box<dyn Fn(f32, f32) -> bool + Send + Sync> {
+    let plain = yc_core::Window { track: None, ..win.clone() };
+    let s = shape(&plain, frame, w as f32 / h as f32, h as f32);
+    if s.kind == WindowShape::Path {
+        let at = |v: f32, n: usize| v * h as f32 + n as f32 / 2.0;
+        let points: Vec<_> = s.outline.iter().map(|p| (at(p.0, w), at(p.1, h))).collect();
+        let mask = fill(&points, w, h);
+        return Box::new(move |x, y| mask.near(x as i64, y as i64)[3] > 0.5);
+    }
+    let (wf, hf) = (w as f32, h as f32);
+    Box::new(move |x, y| s.distance((x + 0.5 - wf / 2.0) / hf, (y + 0.5) / hf - 0.5) <= 0.0)
+}
+
 /// Fills a closed outline (even-odd rule) with smooth edges. The value goes in all channels.
 pub fn fill(points: &[(f32, f32)], w: usize, h: usize) -> Image {
     const LINES: usize = 5;
@@ -424,6 +445,12 @@ pub fn fill(points: &[(f32, f32)], w: usize, h: usize) -> Image {
 /// Applies a grade on the processor.
 pub fn apply(img: &mut Image, program: &Program) {
     for stage in &program.stages {
+        if let Some(n) = stage.iter().find(|n| n.show.is_some()) {
+            let key = if n.has_key() { n.key(img) } else { Image::new(img.w, img.h, [1.0; 4]) };
+            let w = img.w;
+            img.map(|x, y, p| shown(p, key.px[y * w + x][3], n.show == Some(Show::Key)));
+            return;
+        }
         let input = (stage.len() > 1).then(|| img.clone());
         for (i, n) in stage.iter().enumerate() {
             let src = input.as_ref().filter(|_| i > 0).unwrap_or(img);
@@ -440,6 +467,15 @@ pub fn apply(img: &mut Image, program: &Program) {
             });
         }
     }
+}
+
+/// What the viewer shows of a selection.
+fn shown(p: Px, k: f32, key: bool) -> Px {
+    if key {
+        return [k, k, k, 1.0];
+    }
+    let grey = (luma([p[0], p[1], p[2]]) * 0.5 + 0.25 * p[3]).min(1.0);
+    [lerp(grey, p[0], k), lerp(grey, p[1], k), lerp(grey, p[2], k), p[3]]
 }
 
 /// Puts a node's result `o` into the picture so far `p`; `base` is what the node was given.

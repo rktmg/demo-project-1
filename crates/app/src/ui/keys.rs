@@ -73,6 +73,34 @@ fn press(app: &mut App, ctx: &Context, key: Key, mods: (bool, bool, bool), repea
     if repeat {
         return;
     }
+    if app.page == Page::Color {
+        use yc_core::{Join, Show};
+        match (mods, key) {
+            (ALT, Key::S) => return super::nodes::add_node(app, Join::Serial),
+            (ALT, Key::P) => return super::nodes::add_node(app, Join::Parallel),
+            (ALT, Key::L) => return super::nodes::add_node(app, Join::Layer),
+            (CMD, Key::D) => return super::nodes::toggle_node(app),
+            (SHIFT, Key::D) => {
+                app.color.bypass = !app.color.bypass;
+                return;
+            }
+            (SHIFT, Key::H) => {
+                app.color.show = if app.color.show.is_some() { None } else { Some(Show::Selection) };
+                return;
+            }
+            (CMD_ALT, Key::G) => return app.grab_still(),
+            (NO, Key::Delete | Key::Backspace) => {
+                let i = app.color.node;
+                return super::nodes::remove_node(app, i);
+            }
+            (NO, Key::Escape) if app.color.picking || app.color.wipe.is_some() => {
+                app.color.picking = false;
+                app.color.wipe = None;
+                return;
+            }
+            _ => {}
+        }
+    }
     match (mods, key) {
         (NO, Key::Space) => app.toggle_play(1.0),
         (SHIFT, Key::Space) => app.toggle_play(-1.0),

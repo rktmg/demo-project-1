@@ -123,6 +123,15 @@ pub enum Dialog {
     Marker { index: usize, name: String, note: String, color: [u8; 3] },
     Recover(PathBuf),
     Shortcuts,
+    Rename(Renaming, String),
+}
+
+/// What the rename dialog gives a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renaming {
+    Still(Id),
+    Clip(Id),
+    Media(Id),
 }
 
 enum Incoming {
@@ -198,7 +207,10 @@ pub struct App {
     pub search: String,
     pub library_open: bool,
     pub inspector_tab: usize,
-    pub curve_channel: usize,
+    pub color: crate::ui::color::ColorState,
+    /// Full pictures of the stills grabbed in this session.
+    pub references: HashMap<Id, Arc<yc_render::Picture>>,
+    lut_lists: HashMap<PathBuf, (Instant, Vec<PathBuf>)>,
     pub renaming: Option<(TrackRef, String)>,
     pub drag: Option<crate::ui::timeline::Drag>,
     /// Where the playhead was when the drag began. Trims show their edge in the viewer by
@@ -212,6 +224,8 @@ pub struct App {
     /// A system file dialog is open.
     pub choosing: bool,
     synced: u64,
+    /// What the viewer shows apart from the project: grades off, a node's selection.
+    synced_view: (bool, Option<Show>, usize, Id),
     autosaved: (u64, Instant),
     pub quit_now: bool,
     offline: HashMap<PathBuf, (bool, Instant)>,
@@ -226,6 +240,9 @@ enum FileAnswer {
     Folder(PathBuf),
     Relink(Id, PathBuf),
     Still(PathBuf),
+    Lut(PathBuf),
+    LutFolder(PathBuf),
+    SaveLut(PathBuf, Box<Grade>, i64),
     None,
 }
 
@@ -314,7 +331,9 @@ impl App {
             search: String::new(),
             library_open: false,
             inspector_tab: 0,
-            curve_channel: 0,
+            color: Default::default(),
+            references: HashMap::new(),
+            lut_lists: HashMap::new(),
             renaming: None,
             drag: None,
             home: None,
@@ -325,6 +344,7 @@ impl App {
             dialogs: channel(),
             choosing: false,
             synced: 0,
+            synced_view: Default::default(),
             autosaved: (doc.revision(), Instant::now()),
             quit_now: false,
             offline: HashMap::new(),
@@ -350,6 +370,7 @@ impl App {
     /// Puts the settings to work; called when they change.
     pub fn apply_prefs(&mut self) {
         let p = &self.prefs;
+        crate::lang::choose(p.language);
         self.engines.choose(p.gpu, p.precise);
         yc_media::set_decoding(yc_media::Decoding { hardware: p.hardware_decoding, proxies: p.use_proxies });
         self.player.set_cache(p.cache << 20, p.cache_idle);
@@ -425,9 +446,16 @@ impl App {
         if self.prefs != self.saved_prefs {
             self.apply_prefs();
         }
+        let on = self.page == Page::Color;
+        let graded = if on && !self.color.timeline { crate::ui::color::clip_of(self).map_or(0, |c| c.id) } else { 0 };
+        let view = (on && self.color.bypass, self.color.show.filter(|_| on), self.color.node, graded);
+        let relevant = |v: &(bool, Option<Show>, usize, Id)| v.0 || v.1.is_some();
+        if view != self.synced_view && (relevant(&view) || relevant(&self.synced_view)) && self.doc.revision() == self.synced {
+            self.player.set_project(self.seen_project(view));
+        }
         if self.doc.revision() != self.synced {
             self.synced = self.doc.revision();
-            self.player.set_project(self.doc.project().clone());
+            self.player.set_project(self.seen_project(view));
             let t = self.doc.project().timeline();
             let alive = |id: &Id| t.clip(*id).is_some();
             match &mut self.pick {
@@ -458,6 +486,7 @@ impl App {
             self.audio_target = self.audio_target.map(|i| i.min(a - 1));
             Mixer::new(self.store.clone()).prepare(self.doc.project(), t);
         }
+        self.synced_view = view;
         self.player.set_loop(self.looping);
         let busy = self.player.is_playing() || self.source.as_ref().is_some_and(|s| s.player.is_playing());
         self.thumbs.pause(busy);
@@ -465,6 +494,29 @@ impl App {
         if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_secs(8)) {
             self.status = None;
         }
+    }
+
+    /// The project as the viewer should show it.
+    fn seen_project(&self, (bypass, show, node, clip): (bool, Option<Show>, usize, Id)) -> Arc<Project> {
+        let p = self.doc.project().clone();
+        if !bypass && show.is_none() {
+            return p;
+        }
+        let mut q = (*p).clone();
+        let t = q.timeline_mut();
+        if bypass {
+            t.grade = Grade::default();
+            for c in t.video.iter_mut().flat_map(|t| &mut t.clips).filter(|c| c.is_graded()) {
+                Arc::make_mut(c).grade = Grade::default();
+            }
+        } else if clip != 0 {
+            if let Some(c) = t.clip_mut(clip) {
+                c.grade.node_mut(node).show = show;
+            }
+        } else {
+            t.grade.node_mut(node).show = show;
+        }
+        Arc::new(q)
     }
 
     // ---- files ----
@@ -635,6 +687,36 @@ impl App {
         self.ask(move |d| d.set_directory(from).pick_folder().map(FileAnswer::Folder));
     }
 
+    pub fn lut_dialog(&mut self) {
+        self.ask(|d| d.add_filter("LUT", &["cube", "CUBE"]).pick_file().map(FileAnswer::Lut));
+    }
+
+    pub fn lut_folder_dialog(&mut self) {
+        self.ask(|d| d.pick_folder().map(FileAnswer::LutFolder));
+    }
+
+    pub fn save_lut_dialog(&mut self, g: Grade, frame: i64) {
+        let name = format!("{}.cube", self.t().name);
+        self.ask(move |d| {
+            let p = d.add_filter("LUT", &["cube"]).set_file_name(name).save_file()?;
+            Some(FileAnswer::SaveLut(p, Box::new(g), frame))
+        });
+    }
+
+    /// The .cube files of a folder, read again every few seconds.
+    pub fn lut_files(&mut self, folder: &Path) -> Vec<PathBuf> {
+        match self.lut_lists.get(folder) {
+            Some((at, v)) if at.elapsed() < Duration::from_secs(4) => v.clone(),
+            _ => {
+                let inside = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+                let mut v: Vec<_> = inside.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cube"))).collect();
+                v.sort();
+                self.lut_lists.insert(folder.to_path_buf(), (Instant::now(), v.clone()));
+                v
+            }
+        }
+    }
+
     pub fn still_dialog(&mut self) {
         let name = format!("{} {}.png", self.t().name, self.playhead());
         self.ask(move |d| d.add_filter("PNG", &["png"]).set_file_name(name).save_file().map(FileAnswer::Still));
@@ -676,6 +758,23 @@ impl App {
                 FileAnswer::Save(p, after) => self.save_to(&p, after),
                 FileAnswer::Folder(p) => self.deliver.folder = p,
                 FileAnswer::Still(p) => self.save_still(&p),
+                FileAnswer::Lut(p) => self.apply_lut(p),
+                FileAnswer::LutFolder(p) => {
+                    self.prefs.lut_folders.retain(|x| *x != p);
+                    self.prefs.lut_folders.push(p);
+                }
+                FileAnswer::SaveLut(p, g, frame) => {
+                    let Some(program) = yc_render::Program::of(&g, frame, 1920, 1080) else {
+                        self.complain("This grade changes nothing");
+                        continue;
+                    };
+                    let title = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                    let text = yc_render::Cube::bake(&title, 33, |c| program.colour(c));
+                    match std::fs::write(&p, text) {
+                        Ok(()) => self.say(format!("Saved {}", p.display())),
+                        Err(e) => self.complain(format!("{}: {e}", p.display())),
+                    }
+                }
                 FileAnswer::Relink(id, p) => {
                     let (tx, ctx) = (self.incoming.0.clone(), self.ctx.clone());
                     std::thread::spawn(move || {

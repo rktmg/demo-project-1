@@ -179,6 +179,9 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         let id = texture(app, key, serial, [img.w, img.h], || img.data.clone());
         ui.painter().image(id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
+    if which == Viewer::Timeline && app.page == Page::Color {
+        wipe(app, ui, r);
+    }
     let resp = ui.interact(r, ui.scope_id().with(("picture", key)), Sense::click_and_drag());
     if which == Viewer::Source {
         if let Some(p) = app.source_payload() {
@@ -198,6 +201,17 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         }
         return;
     }
+    if app.page == Page::Color {
+        if app.color.picking {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            if let (true, Some(p)) = (resp.clicked(), resp.interact_pointer_pos()) {
+                super::windows::pick_colour(app, r, p, ui.input(|i| i.modifiers));
+            }
+        } else if matches!(app.color.palette, super::color::Palette::Window | super::color::Palette::Tracker) && !app.player.is_playing() {
+            super::windows::overlay(app, ui, r);
+        }
+        return;
+    }
     transform_box(app, ui, r, k, &resp);
     if app.t().duration() == 0 {
         let text = if app.doc.project().media.is_empty() {
@@ -207,6 +221,28 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         };
         label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, DIM);
     }
+}
+
+/// The still that is compared with, over a part of the picture. Its edge can be dragged.
+fn wipe(app: &mut App, ui: &mut Ui, r: Rect) {
+    let Some(w) = &app.color.wipe else { return };
+    let (img, at, upright) = (w.picture.clone(), w.at, w.upright);
+    let id = texture(app, "wipe", std::sync::Arc::as_ptr(&img) as u64, [img.w, img.h], || img.data.clone());
+    let edge = if upright { pos2(r.left() + r.width() * at, r.bottom()) } else { pos2(r.right(), r.top() + r.height() * at) };
+    let part = Rect::from_min_max(r.min, edge);
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), if upright { pos2(at, 1.0) } else { pos2(1.0, at) });
+    ui.painter().image(id, part, uv, Color32::WHITE);
+    let line = if upright { [edge - vec2(0.0, r.height()), edge] } else { [edge - vec2(r.width(), 0.0), edge] };
+    ui.painter().line_segment(line, Stroke::new(1.5, BRIGHT));
+    let grip = ui.interact(Rect::from_two_pos(line[0], line[1]).expand(6.0), ui.scope_id().with("wipe"), Sense::click_and_drag());
+    if let (true, Some(m)) = (grip.dragged(), grip.interact_pointer_pos()) {
+        let new = if upright { (m.x - r.left()) / r.width() } else { (m.y - r.top()) / r.height() };
+        app.color.wipe.as_mut().unwrap().at = new.clamp(0.0, 1.0);
+    }
+    if grip.double_clicked() {
+        app.color.wipe.as_mut().unwrap().upright = !upright;
+    }
+    grip.on_hover_cursor(if upright { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
 }
 
 /// Moves the selected clip by dragging the picture; its frame shows as a thin outline.
@@ -221,23 +257,7 @@ fn transform_box(app: &mut App, ui: &mut Ui, r: Rect, k: f32, resp: &egui::Respo
         return;
     }
     let local = frame - clip.start;
-    let v = |p| clip.params.at(p, local) as f32;
-    let full = match clip.media_id().and_then(|m| app.doc.project().media_item(m)) {
-        Some(m) => {
-            let t = app.t();
-            let fit = (t.width as f32 / m.width.max(1) as f32).min(t.height as f32 / m.height.max(1) as f32);
-            vec2(m.width as f32 * fit, m.height as f32 * fit)
-        }
-        None => r.size() / k,
-    };
-    let (sin, cos) = v(Rotation).to_radians().sin_cos();
-    let anchor = vec2(v(AnchorX), v(AnchorY));
-    let corner = |x: f32, y: f32| {
-        let q = vec2((x * full.x - anchor.x) * v(ZoomX), (y * full.y - anchor.y) * v(ZoomY));
-        let q = vec2(q.x * cos - q.y * sin, q.x * sin + q.y * cos) + anchor + vec2(v(PosX), v(PosY));
-        r.center() + q * k
-    };
-    let pts = vec![corner(-0.5, -0.5), corner(0.5, -0.5), corner(0.5, 0.5), corner(-0.5, 0.5)];
+    let pts = super::windows::Map::clip(app, &clip, local, r).frame().to_vec();
     ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.0, SELECTED.gamma_multiply(0.8))));
     if resp.drag_started() {
         app.doc.begin("Move Picture");

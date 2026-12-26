@@ -283,6 +283,15 @@ fn no_curves(c: &Curves) -> bool {
     c.iter().all(Curve::is_identity)
 }
 
+/// Shows a node's selection in the viewer instead of its work. Never saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Show {
+    /// The selected part in colour, the rest grey.
+    Selection,
+    /// The key as a black and white picture.
+    Key,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GradeNode {
     pub id: Id,
@@ -310,6 +319,8 @@ pub struct GradeNode {
     /// The node works on what its key leaves out.
     #[serde(default, skip_serializing_if = "is_default")]
     pub outside: bool,
+    #[serde(skip)]
+    pub show: Option<Show>,
 }
 
 impl GradeNode {
@@ -327,6 +338,7 @@ impl GradeNode {
             windows: Vec::new(),
             lut: None,
             outside: false,
+            show: None,
         }
     }
 
@@ -365,7 +377,7 @@ pub struct Grade {
 impl Grade {
     /// Whether nothing is changed.
     pub fn is_neutral(&self) -> bool {
-        self.nodes.iter().all(|n| !n.enabled || n.is_neutral())
+        self.nodes.iter().all(|n| n.show.is_none() && (!n.enabled || n.is_neutral()))
     }
 
     fn new_id(&self) -> Id {
@@ -471,6 +483,61 @@ pub struct Still {
     /// The frame it was taken from: timeline and frame.
     #[serde(default)]
     pub from: (Id, i64),
+    /// A small picture: width, then rows of RGB, as text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+}
+
+impl Still {
+    /// Width, height and RGBA of the small picture.
+    pub fn small(&self) -> Option<(usize, usize, Vec<u8>)> {
+        let d = crate::base64::decode(&self.picture)?;
+        let w = *d.first()? as usize;
+        let rgb = &d[1..];
+        if w == 0 || rgb.len() < w * 3 {
+            return None;
+        }
+        let h = rgb.len() / (w * 3);
+        Some((w, h, rgb[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()))
+    }
+
+    /// Makes the small picture from RGBA, at most 160 pixels wide.
+    pub fn shrink(w: usize, h: usize, rgba: &[u8]) -> String {
+        let k = (w as f32 / 160.0).max(1.0);
+        let (nw, nh) = (((w as f32 / k) as usize).max(1), ((h as f32 / k) as usize).max(1));
+        let mut d = vec![nw as u8];
+        for y in 0..nh {
+            for x in 0..nw {
+                let i = (((y as f32 + 0.5) * k) as usize).min(h - 1) * w + (((x as f32 + 0.5) * k) as usize).min(w - 1);
+                d.extend(&rgba[i * 4..i * 4 + 3]);
+            }
+        }
+        crate::base64::encode(&d)
+    }
+}
+
+/// Ready-made looks for the gallery.
+pub fn looks() -> Vec<(&'static str, Grade)> {
+    use ParamId::*;
+    let make = |set: &[(ParamId, f64)], curve: &[(f32, f32)]| {
+        let mut g = Grade::default();
+        let n = g.node_mut(0);
+        set.iter().for_each(|(p, v)| n.params.set(*p, 0, *v));
+        if !curve.is_empty() {
+            n.curves[0] = Curve { points: curve.to_vec() };
+        }
+        g
+    };
+    vec![
+        ("Warm Film", make(&[(Temperature, 18.0), (Saturation, 0.92), (LiftB, 0.02), (GainR, 1.04), (Highlights, -18.0)], &[(0.0, 0.03), (0.25, 0.22), (0.75, 0.79), (1.0, 0.97)])),
+        ("Teal and Orange", make(&[(ShadowB, 0.05), (ShadowG, 0.02), (ShadowR, -0.04), (HighR, 0.05), (HighB, -0.05), (Saturation, 1.15), (Contrast, 1.08)], &[])),
+        ("Cool Night", make(&[(Temperature, -34.0), (GammaY, -0.08), (Saturation, 0.8), (Contrast, 1.1), (Tint, -4.0)], &[])),
+        ("Bleach Bypass", make(&[(Saturation, 0.42), (Contrast, 1.32), (Highlights, 12.0), (MidDetail, 30.0)], &[])),
+        ("Faded", make(&[(Saturation, 0.78), (Contrast, 0.9)], &[(0.0, 0.1), (0.5, 0.52), (1.0, 0.92)])),
+        ("Noir", make(&[(Saturation, 0.0), (Contrast, 1.35), (Shadows, -20.0)], &[(0.0, 0.0), (0.3, 0.22), (0.7, 0.78), (1.0, 1.0)])),
+        ("Golden Hour", make(&[(Temperature, 30.0), (Tint, 5.0), (Boost, 30.0), (Shadows, 15.0), (GainB, 0.94)], &[])),
+        ("Vivid", make(&[(Boost, 60.0), (Contrast, 1.12), (MidDetail, 18.0)], &[])),
+    ]
 }
 
 #[cfg(test)]

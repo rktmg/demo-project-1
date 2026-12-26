@@ -224,6 +224,38 @@ pub fn show(app: &mut App, ctx: &Context) {
                     }
                 });
             }
+            Dialog::Rename(what, text) => {
+                ui.heading("Rename");
+                ui.add_space(6.0);
+                let r = ui.add(egui::TextEdit::singleline(text).desired_width(320.0)).named("Name");
+                if !r.has_focus() && !r.lost_focus() {
+                    r.request_focus();
+                }
+                buttons(ui, |ui| {
+                    if main_button(ui, "Rename") || enter {
+                        let (what, n) = (*what, text.trim().to_string());
+                        if !n.is_empty() {
+                            app.edit_project("Rename", |p| {
+                                match what {
+                                    Renaming::Still(id) => p.stills.iter_mut().filter(|s| s.id == id).for_each(|s| s.name = n.clone()),
+                                    Renaming::Clip(id) => {
+                                        p.timeline_mut().clip_mut(id).ok_or(EditError::NoSuchClip)?.name = n;
+                                    }
+                                    Renaming::Media(id) => {
+                                        let m = p.media.iter_mut().find(|m| m.id == id).ok_or(EditError::NoSuchClip)?;
+                                        std::sync::Arc::make_mut(m).name = n;
+                                    }
+                                }
+                                Ok(())
+                            });
+                        }
+                        keep = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        keep = false;
+                    }
+                });
+            }
             Dialog::Shortcuts => {
                 ui.set_max_width(780.0);
                 ui.heading("Keyboard Shortcuts");

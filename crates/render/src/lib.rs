@@ -21,7 +21,7 @@ pub use engine::{Engine, Output, Pending, Pic};
 pub use export::{
     export, save_png, ExportError, ExportSettings, Format, FormatGroup, Progress, Quality, Subtitles,
 };
-pub use grade::{key_parts, Program};
+pub use grade::{key_parts, window_area, Program};
 pub use image::{Image, Picture, Px};
 pub use lut::{load as load_lut, Cube};
 pub use renderer::Renderer;

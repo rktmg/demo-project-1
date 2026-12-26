@@ -3,6 +3,7 @@
 
 use super::widgets::*;
 use crate::app::*;
+use crate::lang::tr;
 use crate::theme::*;
 use eframe::egui::{self, Color32, RichText, Ui};
 use std::sync::Arc;
@@ -31,54 +32,159 @@ pub fn change(app: &mut App, name: &str, ids: &[Id], live: bool, f: impl Fn(&mut
     }
 }
 
-/// Draws the row of one number of a clip and applies what the user did with it.
-pub fn slot_row(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, slot: Slot, label: &str) {
-    let (Some(b), Some(a)) = (slot.bounds(clip), slot.get(clip)) else { return };
+/// The same for something of the timeline itself.
+pub fn change_timeline(app: &mut App, name: &str, live: bool, f: impl Fn(&mut Timeline)) {
+    let run = |p: &mut Project| {
+        f(p.timeline_mut());
+        Ok(())
+    };
+    if live {
+        app.doc.begin(name);
+        let now = app.doc.project().clone();
+        let _ = app.doc.update(|p| {
+            *p = (*now).clone();
+            run(p)
+        });
+    } else {
+        app.doc.commit();
+        app.edit_project(name, run);
+    }
+}
+
+/// Ends a change that was made step by step once the mouse and the keyboard are done with it.
+pub fn settle(app: &mut App, ui: &Ui) {
+    if app.doc.in_gesture() && app.drag.is_none() && !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused() {
+        app.doc.commit();
+    }
+}
+
+/// How a row changes its number: name of the step, whether it goes on, and the change, which
+/// gets the number and the local frame of the playhead.
+pub type Put<'a> = &'a dyn Fn(&mut App, &str, bool, &dyn Fn(&mut Anim, i64));
+
+/// Stretch of the timeline the keyframes of a number are counted in.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub start: i64,
+    pub length: i64,
+}
+
+/// A row for any number that can have keyframes.
+#[allow(clippy::too_many_arguments)]
+pub fn number_row(app: &mut App, ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, label: &str, b: Bounds, a: &Anim, span: Span, put: Put) {
     let playhead = app.playhead();
-    let frame = clip.contains(playhead).then(|| playhead - clip.start);
+    let frame = (playhead >= span.start && playhead < span.start + span.length).then(|| playhead - span.start);
     let row = Row { label, range: (b.min, b.max), default: b.default, step: b.step, unit: b.unit, frame };
-    let act = ui.push_id(slot, |ui| param_row(ui, &row, &a)).inner;
-    let local = |c: &Clip| playhead.clamp(c.start, c.end() - 1) - c.start;
+    let act = ui.push_id(salt, |ui| param_row(ui, &row, a)).inner;
     if let Some(v) = act.value {
         let live = ui.input(|i| i.pointer.any_down());
-        // Zoom X and Y belong together until one of them is changed with Alt.
-        let twin = match slot {
-            Slot::Param(ParamId::ZoomX) if !ui.input(|i| i.modifiers.alt) => Some(Slot::Param(ParamId::ZoomY)),
-            _ => None,
-        };
-        change(app, &format!("Change {label}"), ids, live, |c| {
-            let f = local(c);
-            slot.modify(c, |a| a.set_value(f, v.clamp(b.min, b.max)));
-            if let Some(t) = twin {
-                t.modify(c, |a| a.set_value(f, v));
-            }
-        });
+        put(app, &format!("Change {label}"), live, &|a, f| a.set_value(f, v.clamp(b.min, b.max)));
     }
     if act.done {
         app.doc.commit();
     }
     if act.toggle_key {
-        change(app, "Keyframe", ids, false, |c| {
-            let f = local(c);
-            slot.modify(c, |a| a.toggle_key(f));
-        });
+        put(app, "Keyframe", false, &|a, f| a.toggle_key(f));
     }
     if act.reset {
-        change(app, &format!("Reset {label}"), ids, false, |c| slot.modify(c, |a| *a = Anim::new(b.default)));
+        put(app, &format!("Reset {label}"), false, &|a, _| *a = Anim::new(b.default));
     }
     if let Some(k) = act.interp {
-        change(app, "Keyframe Movement", ids, false, |c| {
-            let f = local(c);
-            slot.modify(c, |a| {
-                if let Some(n) = a.key_at(f) {
-                    a.keys[n].interp = k;
-                }
-            });
+        put(app, "Keyframe Movement", false, &|a, f| {
+            if let Some(n) = a.key_at(f) {
+                a.keys[n].interp = k;
+            }
         });
     }
     if let Some(f) = act.go {
         app.viewer = Viewer::Timeline;
-        app.go(clip.start + f);
+        app.go(span.start + f);
+    }
+}
+
+/// Draws the row of one number of a clip and applies what the user did with it.
+pub fn slot_row(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, slot: Slot, label: &str) {
+    let (Some(b), Some(a)) = (slot.bounds(clip), slot.get(clip)) else { return };
+    // Zoom X and Y belong together until one of them is changed with Alt.
+    let twin = match slot {
+        Slot::Param(ParamId::ZoomX) if !ui.input(|i| i.modifiers.alt) => Some(Slot::Param(ParamId::ZoomY)),
+        _ => None,
+    };
+    let playhead = app.playhead();
+    let span = Span { start: clip.start, length: clip.duration };
+    number_row(app, ui, slot, label, b, &a, span, &|app, name, live, f| {
+        change(app, name, ids, live, |c| {
+            let local = playhead.clamp(c.start, c.end() - 1) - c.start;
+            slot.modify(c, |a| f(a, local));
+            if let Some(t) = twin {
+                t.modify(c, |a| f(a, local));
+            }
+        });
+    });
+}
+
+/// The controls for a list of effect values: numbers, switches, choices, colours and points.
+/// `make` names the slot of a value.
+pub fn slots(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, params: &'static [EffectParam], make: &dyn Fn(usize) -> Slot) {
+    let playhead = app.playhead();
+    let local = playhead.clamp(clip.start, clip.end() - 1) - clip.start;
+    let set = |app: &mut App, name: &str, live: bool, k: usize, v: f64| {
+        change(app, name, ids, live, |c| {
+            let f = playhead.clamp(c.start, c.end() - 1) - c.start;
+            make(k).modify(c, |a| a.set_value(f, v));
+        });
+    };
+    let at = |k: usize| make(k).get(clip).map_or(params[k].default, |a| a.at(local));
+    for (k, d) in params.iter().enumerate() {
+        match d.control {
+            Control::Toggle => {
+                ui.horizontal(|ui| {
+                    name(ui, d.label);
+                    let mut on = at(k) > 0.5;
+                    if ui.checkbox(&mut on, "").named(d.label).changed() {
+                        set(app, &format!("Change {}", d.label), false, k, on as u8 as f64);
+                    }
+                });
+            }
+            Control::Choice(names) => {
+                ui.horizontal(|ui| {
+                    name(ui, d.label);
+                    let now = (at(k) as usize).min(names.len() - 1);
+                    let mut pick = now;
+                    egui::ComboBox::from_id_salt(("choice", make(k))).selected_text(tr(names[now])).width(150.0).height(340.0).show_ui(ui, |ui| {
+                        for (i, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut pick, i, tr(n));
+                        }
+                    }).response.named(d.label);
+                    if pick != now {
+                        set(app, &format!("Change {}", d.label), false, k, pick as f64);
+                    }
+                });
+            }
+            Control::Color => {
+                ui.horizontal(|ui| {
+                    name(ui, d.label);
+                    let mut c = [at(k) as f32, at(k + 1) as f32, at(k + 2) as f32];
+                    if ui.color_edit_button_rgb(&mut c).named(d.label).changed() {
+                        change(app, &format!("Change {}", d.label), ids, true, |clip| {
+                            let f = playhead.clamp(clip.start, clip.end() - 1) - clip.start;
+                            (0..3).for_each(|i| make(k + i).modify(clip, |a| a.set_value(f, c[i] as f64)));
+                        });
+                    }
+                    let moving = make(k).get(clip).is_some_and(|a| a.key_at(local).is_some());
+                    if sized_icon(ui, Icon::Key, moving, "Keyframe", 16.0).clicked() {
+                        change(app, "Keyframe", ids, false, |clip| {
+                            let f = playhead.clamp(clip.start, clip.end() - 1) - clip.start;
+                            (0..3).for_each(|i| make(k + i).modify(clip, |a| a.toggle_key(f)));
+                        });
+                    }
+                });
+            }
+            Control::Part if k > 0 && matches!(params[k - 1].control, Control::Color | Control::Part) => {}
+            Control::Part => slot_row(app, ui, ids, clip, make(k), &format!("{} Y", params[k - 1].label)),
+            Control::Point => slot_row(app, ui, ids, clip, make(k), &format!("{} X", d.label)),
+            _ => slot_row(app, ui, ids, clip, make(k), d.label),
+        }
     }
 }
 
@@ -344,9 +450,7 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                     });
                 });
             });
-            for (k, d) in e.kind.params().iter().enumerate() {
-                slot_row(app, ui, &one, clip, Slot::Effect(n, k), d.label);
-            }
+            slots(app, ui, &one, clip, e.kind.params(), &|k| Slot::Effect(n, k));
         });
     }
 }

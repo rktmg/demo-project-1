@@ -5,6 +5,7 @@ mod app;
 mod audio_out;
 mod cli;
 mod jobs;
+mod lang;
 mod player;
 mod prefs;
 mod theme;
