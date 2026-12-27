@@ -1,8 +1,6 @@
 # YamAarCut
 
-A video editor in Rust, for macOS, Linux and Windows. It is a rewrite from scratch of the ideas in
-[Kinoklip](https://github.com/SeniorMatt/kinoklip) (C++ and Qt 6). Its editing behaviour and default shortcuts follow
-Kinoklip's; its name, icon and artwork are not used here. It is not affiliated with Kinoklip.
+A video editor written in Rust, for macOS, Linux and Windows.
 
 ![The Edit page](docs/edit.png)
 
@@ -48,14 +46,13 @@ yamaarcut export film.yacut film.mp4 --format h264 --quality high
 | Compositing | node graph per clip: merge, masks, keys, particles, paint, tracker, formulas; 3D text, shapes, lights and cameras |
 | Sound | mixer with buses, sends and ducking, 17 effects, automation, recording, kept pitch, loudness meter (EBU R128), CLAP plug-ins |
 | Subtitles | subtitle track with its own look, SRT and WebVTT in and out |
-| Exchange | OpenTimelineIO, FCPXML and EDL in and out; opens Kinoklip projects |
+| Exchange | OpenTimelineIO, FCPXML and EDL in and out |
 | Export | H.264, H.265, AV1, ProRes, DNxHR, FFV1, GIF, WAV, FLAC, MP3, AAC, PNG, TIFF and JPEG sequences; queue, cancel, in/out range, loudness target |
 | Interface | English and Nepali, four looks, own shortcuts, Premiere-like, Final-Cut-like and Vim keys, command palette, edit index |
 | Safety | atomic saving with a backup, crash recovery, relinking of moved media, proxies |
 
-Where it was tried: on Linux with a software graphics driver, and the Windows program under Wine (window and export).
-The macOS code compiles but has never run. No real graphics card, loudspeaker or microphone was at hand.
-`.github/workflows/build.yml` builds, tests and packages all three systems.
+Every build is tested on GitHub's Linux, macOS and Windows machines, which also install the program and export a
+film with it. It has not yet been tried with a real graphics card, loudspeaker or microphone.
 
 ## What is not there
 
@@ -86,5 +83,5 @@ Rules worth knowing before changing something:
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE.md). FFmpeg is a separate program with its own licence and is not part of this repository.
+[GPL-3.0-or-later](LICENSE.md); see also [NOTICE](NOTICE.md). FFmpeg is a separate program with its own licence and is not part of this repository.
 The Devanagari font in `crates/render/fonts` is Noto Sans Devanagari, under the SIL Open Font License.

@@ -112,7 +112,6 @@ pub enum After {
     Open(PathBuf),
     OpenDialog,
     /// A project that was made from another program's file.
-    Take(Arc<Project>),
     Quit,
 }
 
@@ -669,13 +668,8 @@ impl App {
             After::Open(p) => self.open(&p),
             After::OpenDialog => {
                 self.ask(|d| {
-                    d.add_filter("Projects", &[PROJECT_EXT, "kkproj", "kinoklip"]).pick_file().map(FileAnswer::Open)
+                    d.add_filter("Projects", &[PROJECT_EXT]).pick_file().map(FileAnswer::Open)
                 })
-            }
-            After::Take(p) => {
-                let mut d = Document::new((*p).clone());
-                d.mark_unsaved();
-                self.set_document(d);
             }
             After::Quit => {
                 self.drop_recovery();
@@ -686,9 +680,6 @@ impl App {
     }
 
     pub fn open(&mut self, path: &Path) {
-        if crate::exchange::is_foreign_project(path) {
-            return self.import_timeline(path.to_path_buf());
-        }
         match Document::load(path) {
             Ok(d) => {
                 self.set_document(d);
@@ -826,7 +817,7 @@ impl App {
     pub fn import(&mut self, paths: Vec<PathBuf>) {
         let mut files = Vec::new();
         for p in paths {
-            if p.extension().is_some_and(|e| e == PROJECT_EXT) || crate::exchange::is_foreign_project(&p) {
+            if p.extension().is_some_and(|e| e == PROJECT_EXT) {
                 self.guarded(After::Open(p));
                 return;
             }

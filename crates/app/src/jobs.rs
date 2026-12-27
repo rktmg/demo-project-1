@@ -47,12 +47,6 @@ pub struct Control {
 }
 
 impl Control {
-    #[cfg(test)]
-    pub fn test() -> Self {
-        let state = JobState { done: 0, total: 1, note: String::new(), started: Instant::now(), result: None, finish: None };
-        Self { state: Arc::new(Mutex::new(state)), cancel: Default::default(), ctx: Default::default() }
-    }
-
     pub fn progress(&self, done: i64, total: i64) {
         let mut s = self.state.lock();
         (s.done, s.total) = (done, total.max(1));

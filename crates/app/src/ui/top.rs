@@ -201,6 +201,5 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
 }
 
 pub const ABOUT: &str = "A video editor written in Rust.\n\n\
-Its behaviour follows Kinoklip (github.com/SeniorMatt/kinoklip), a free editor in C++ and Qt; this is an \
-independent rewrite and not affiliated with that project. Licence: GPL-3.0-or-later.\n\n\
+Free software under GPL-3.0-or-later.\n\n\
 Media is read and written by FFmpeg, which runs as a separate program.";

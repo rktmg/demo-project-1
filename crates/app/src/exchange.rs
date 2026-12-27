@@ -3,18 +3,12 @@
 
 use crate::app::*;
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use yc_core::exchange::{self, Format};
 use yc_core::*;
 
-/// Endings of project files of Kinoklip: a document, or a container with its media.
-pub fn is_foreign_project(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "kkproj" | "kinoklip"))
-}
-
 pub fn is_timeline(p: &Path) -> bool {
-    Format::of(p).is_some_and(|f| f != Format::Kinoklip)
+    Format::of(p).is_some()
 }
 
 pub fn is_subtitles(p: &Path) -> bool {
@@ -57,152 +51,44 @@ fn look(items: Vec<MediaItem>, base: &Path, c: &crate::jobs::Control) -> HashMap
     known
 }
 
-/// Takes the project and its media out of a container: a ZIP file whose entries are not
-/// compressed. Returns the document's text.
-fn unpack(file: &Path, to: &Path, c: &crate::jobs::Control) -> Result<String, String> {
-    let bad = |_| "The container is damaged".to_string();
-    let io = |e: std::io::Error| e.to_string();
-    let mut f = std::fs::File::open(file).map_err(io)?;
-    let len = f.seek(SeekFrom::End(0)).map_err(io)?;
-    // The end record, within the longest comment there can be.
-    let back = len.min(66_000);
-    f.seek(SeekFrom::Start(len - back)).map_err(io)?;
-    let mut tail = vec![0; back as usize];
-    f.read_exact(&mut tail).map_err(io)?;
-    let u16_at = |b: &[u8], i: usize| b.get(i..i + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]) as u64);
-    let u32_at = |b: &[u8], i: usize| b.get(i..i + 4).map_or(0, |x| u32::from_le_bytes(x.try_into().unwrap()) as u64);
-    let u64_at = |b: &[u8], i: usize| b.get(i..i + 8).map_or(0, |x| u64::from_le_bytes(x.try_into().unwrap()));
-    let end = (0..tail.len().saturating_sub(21)).rev().find(|i| tail[*i..].starts_with(b"PK\x05\x06")).ok_or("This is not a container")?;
-    let (mut size, mut at) = (u32_at(&tail, end + 12), u32_at(&tail, end + 16));
-    // Large files keep the numbers in a second record.
-    if let Some(l) = end.checked_sub(20).filter(|l| tail[*l..].starts_with(b"PK\x06\x07")) {
-        let place = u64_at(&tail, l + 8);
-        let mut r = [0u8; 56];
-        f.seek(SeekFrom::Start(place)).map_err(io)?;
-        f.read_exact(&mut r).map_err(io)?;
-        (size, at) = (u64_at(&r, 40), u64_at(&r, 48));
-    }
-    if at.checked_add(size).is_none_or(|e| e > len) {
-        return Err(bad(()));
-    }
-    f.seek(SeekFrom::Start(at)).map_err(io)?;
-    let mut dir = vec![0; size as usize];
-    f.read_exact(&mut dir).map_err(io)?;
-    let mut i = 0;
-    let mut document = None;
-    while dir.get(i..).is_some_and(|d| d.starts_with(b"PK\x01\x02")) {
-        let (method, names, extras, notes) = (u16_at(&dir, i + 10), u16_at(&dir, i + 28) as usize, u16_at(&dir, i + 30) as usize, u16_at(&dir, i + 32) as usize);
-        let (mut bytes, mut place) = (u32_at(&dir, i + 24), u32_at(&dir, i + 42));
-        let name = String::from_utf8_lossy(dir.get(i + 46..i + 46 + names).ok_or_else(|| bad(()))?).into_owned();
-        let extra = dir.get(i + 46 + names..i + 46 + names + extras).ok_or_else(|| bad(()))?;
-        let mut k = 0;
-        while k + 4 <= extra.len() {
-            let n = u16_at(extra, k + 2) as usize;
-            if u16_at(extra, k) == 1 {
-                let mut q = k + 4;
-                for v in [&mut bytes, &mut place] {
-                    if *v == u32::MAX as u64 {
-                        *v = u64_at(extra, q);
-                        q += 8;
-                    }
-                }
-            }
-            k += 4 + n;
-        }
-        i += 46 + names + extras + notes;
-        let safe = Path::new(&name).components().all(|c| matches!(c, std::path::Component::Normal(_)));
-        let wanted = name == "project.kkproj" || name.starts_with("media/");
-        if method != 0 || !safe || !wanted {
-            continue;
-        }
-        let mut head = [0u8; 30];
-        f.seek(SeekFrom::Start(place)).map_err(io)?;
-        f.read_exact(&mut head).map_err(io)?;
-        f.seek(SeekFrom::Current((u16_at(&head, 26) + u16_at(&head, 28)) as i64)).map_err(io)?;
-        if name == "project.kkproj" {
-            let mut text = vec![0; bytes as usize];
-            f.read_exact(&mut text).map_err(io)?;
-            document = Some(String::from_utf8_lossy(&text).into_owned());
-            continue;
-        }
-        let target = to.join(&name);
-        std::fs::create_dir_all(target.parent().unwrap()).map_err(io)?;
-        if target.metadata().is_ok_and(|m| m.len() == bytes) {
-            continue;
-        }
-        let mut out = std::fs::File::create(&target).map_err(io)?;
-        let mut left = bytes;
-        let mut buf = vec![0u8; 1 << 20];
-        while left > 0 {
-            if c.stopped() {
-                return Err("Cancelled".into());
-            }
-            let n = f.read(&mut buf[..left.min(1 << 20) as usize]).map_err(io)?;
-            if n == 0 {
-                return Err(bad(()));
-            }
-            out.write_all(&buf[..n]).map_err(io)?;
-            left -= n as u64;
-        }
-    }
-    document.ok_or_else(|| "There is no project in this container".into())
-}
-
 impl App {
     pub fn import_timeline_dialog(&mut self) {
         self.ask_path(
             |d| {
-                let all = ["otio", "fcpxml", "edl", "kkproj", "kinoklip"];
+                let all = ["otio", "fcpxml", "edl"];
                 d.set_title("Import Timeline").add_filter("Timelines", &all).pick_file()
             },
             |a, p| a.import_timeline(p),
         );
     }
 
-    /// Reads a timeline beside the window. Files of another editor's projects replace the
-    /// project, others are added to it.
+    /// Reads a timeline beside the window. Its timelines are added to the project.
     pub fn import_timeline(&mut self, path: PathBuf) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         self.say(format!("Reading {name}…"));
         self.run_job(format!("Import {name}"), path.clone(), Lane::Analysis, move |c| {
-            let whole = is_foreign_project(&path);
-            let packed = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kinoklip"));
-            let mut base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let (format, text) = if packed {
-                base = base.join(format!("{stem} Media"));
-                (Format::Kinoklip, unpack(&path, &base, c)?)
-            } else {
-                (Format::of(&path).ok_or("This kind of file is not known")?, read_text(&path)?)
-            };
+            let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let format = Format::of(&path).ok_or("This kind of file is not known")?;
+            let text = read_text(&path)?;
             let known = look(exchange::media(format, &text)?, &base, c);
-            Ok(Box::new(move |a: &mut App| a.take_timeline(format, &text, &known, whole.then_some(stem))))
+            Ok(Box::new(move |a: &mut App| a.take_timeline(format, &text, &known)))
         });
     }
 
-    fn take_timeline(&mut self, format: Format, text: &str, known: &HashMap<PathBuf, MediaItem>, new: Option<String>) {
-        let mut p = match &new {
-            Some(name) => Project::new(name.clone()),
-            None => (**self.doc.project()).clone(),
-        };
+    fn take_timeline(&mut self, format: Format, text: &str, known: &HashMap<PathBuf, MediaItem>) {
+        let mut p = (**self.doc.project()).clone();
         let r = match exchange::read(format, text, &mut p, known) {
             Ok(r) => r,
             Err(e) => return self.complain(e),
         };
         let first = p.timelines.iter().position(|t| t.id == r.timelines[0]).unwrap();
-        if new.is_some() {
-            p.timelines.remove(0);
-            p.active = first - 1;
-            self.guarded(After::Take(std::sync::Arc::new(p)));
-        } else {
-            p.active = first;
-            self.doc.commit();
-            self.edit_project("Import Timeline", |q| {
-                *q = p;
-                Ok(())
-            });
-            self.after_switch();
-        }
+        p.active = first;
+        self.doc.commit();
+        self.edit_project("Import Timeline", |q| {
+            *q = p;
+            Ok(())
+        });
+        self.after_switch();
         let gone = known.values().filter(|m| !m.path.exists()).count();
         let mut notes = r.notes;
         if gone > 0 {
@@ -237,7 +123,7 @@ impl App {
     }
 
     pub fn export_timeline(&mut self, path: &Path) {
-        let Some(f) = Format::of(path).filter(|f| *f != Format::Kinoklip) else {
+        let Some(f) = Format::of(path) else {
             return self.complain("Choose a name that ends in .otio, .fcpxml or .edl");
         };
         let text = exchange::write(f, self.doc.project(), self.t());
@@ -336,63 +222,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Writes a container as the documentation describes it, without its extra safety.
-    fn container(entries: &[(&str, &[u8])]) -> Vec<u8> {
-        let (mut out, mut dir) = (Vec::new(), Vec::new());
-        for (name, data) in entries {
-            let at = out.len() as u32;
-            let numbers = |b: &mut Vec<u8>| {
-                b.extend([0u8; 4]);
-                b.extend([0u8; 4]);
-                b.extend((data.len() as u32).to_le_bytes());
-                b.extend((data.len() as u32).to_le_bytes());
-                b.extend((name.len() as u16).to_le_bytes());
-                b.extend(0u16.to_le_bytes());
-            };
-            out.extend(b"PK\x03\x04\x2d\x00\x00\x08\x00\x00");
-            numbers(&mut out);
-            out.extend(name.as_bytes());
-            out.extend(*data);
-            dir.extend(b"PK\x01\x02\x2d\x00\x2d\x00\x00\x08\x00\x00");
-            numbers(&mut dir);
-            dir.extend([0u8; 10]);
-            dir.extend(at.to_le_bytes());
-            dir.extend(name.as_bytes());
-        }
-        let at = out.len() as u32;
-        out.extend(&dir);
-        out.extend(b"PK\x05\x06\x00\x00\x00\x00");
-        out.extend((entries.len() as u16).to_le_bytes());
-        out.extend((entries.len() as u16).to_le_bytes());
-        out.extend((dir.len() as u32).to_le_bytes());
-        out.extend(at.to_le_bytes());
-        out.extend(4u16.to_le_bytes());
-        out.extend(b"note");
-        out
-    }
-
-    #[test]
-    fn a_container_is_unpacked_and_nothing_leaves_its_folder() {
-        let dir = std::env::temp_dir().join(format!("yc-pack-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("film.kinoklip");
-        let data = container(&[
-            ("mimetype", b"application/x-kinoklip"),
-            ("media/1/a.wav", b"sound"),
-            ("media/../../evil", b"x"),
-            ("project.kkproj", b"{\"formatVersion\":1}"),
-        ]);
-        std::fs::write(&file, &data).unwrap();
-        let c = crate::jobs::Control::test();
-        let to = dir.join("out");
-        assert_eq!(unpack(&file, &to, &c).unwrap(), "{\"formatVersion\":1}");
-        assert_eq!(std::fs::read(to.join("media/1/a.wav")).unwrap(), b"sound");
-        assert!(!dir.join("evil").exists());
-        std::fs::write(&file, &data[..data.len() / 2]).unwrap();
-        assert!(unpack(&file, &to, &c).is_err());
-        std::fs::remove_dir_all(dir).unwrap();
-    }
 
     #[test]
     fn old_encodings_are_read() {

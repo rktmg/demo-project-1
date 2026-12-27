@@ -23,8 +23,7 @@ pub mod slots;
 pub mod subtitles;
 pub mod time;
 
-/// The application's name, in one place. "Kinoklip" itself is reserved by its own licence and
-/// may not be used for a derived program.
+/// The application's name, in one place.
 pub const APP_NAME: &str = "YamAarCut";
 /// Extension of project files.
 pub const PROJECT_EXT: &str = "yacut";

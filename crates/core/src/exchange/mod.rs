@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Timelines from and for other programs: OpenTimelineIO, FCPXML and EDL both ways, and the
-//! project files of Kinoklip. Nothing here touches the disk: the caller reads the text and
+//! Timelines from and for other programs: OpenTimelineIO, FCPXML and EDL, both ways. Nothing here touches the disk: the caller reads the text and
 //! brings what it knows about the media files.
 
 mod edl;
 mod fcpxml;
-mod graphs;
-mod kinoklip;
 mod otio;
 
 use crate::model::*;
@@ -20,8 +17,6 @@ pub enum Format {
     Otio,
     FcpXml,
     Edl,
-    /// Projects of Kinoklip; only read.
-    Kinoklip,
 }
 
 impl Format {
@@ -33,7 +28,6 @@ impl Format {
             "otio" => Format::Otio,
             "fcpxml" => Format::FcpXml,
             "edl" => Format::Edl,
-            "kkproj" => Format::Kinoklip,
             _ => return None,
         })
     }
@@ -43,7 +37,6 @@ impl Format {
             Format::Otio => "otio",
             Format::FcpXml => "fcpxml",
             Format::Edl => "edl",
-            Format::Kinoklip => "kkproj",
         }
     }
 
@@ -52,7 +45,6 @@ impl Format {
             Format::Otio => "OpenTimelineIO",
             Format::FcpXml => "Final Cut Pro XML",
             Format::Edl => "Edit Decision List",
-            Format::Kinoklip => "Kinoklip Project",
         }
     }
 }
@@ -73,7 +65,6 @@ pub fn read(format: Format, text: &str, p: &mut Project, known: &HashMap<PathBuf
         Format::Otio => otio::read(text, &mut d)?,
         Format::FcpXml => fcpxml::read(text, &mut d)?,
         Format::Edl => edl::read(text, &mut d)?,
-        Format::Kinoklip => kinoklip::read(text, &mut d)?,
     }
     let out = d.out;
     if out.timelines.is_empty() {
@@ -310,10 +301,6 @@ fn join(t: &mut Timeline, r: TrackRef, cut: i64, kind: TransitionKind, before: i
     true
 }
 
-fn shared(m: MediaItem) -> Arc<MediaItem> {
-    Arc::new(m)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,7 +459,7 @@ mod tests {
         assert_eq!(from_url("file://localhost/C:/x.mov"), PathBuf::from("C:/x.mov"));
         assert_eq!(from_url(&to_url(Path::new("/x/50% #1?.mov"))), PathBuf::from("/x/50% #1?.mov"));
         assert_eq!((rate(23.976), rate(29.97), rate(60.0)), (Rational::new(24000, 1001), Rational::new(30000, 1001), Rational::new(60, 1)));
-        for (f, junk) in [(Format::Otio, "{}"), (Format::FcpXml, "<x/>"), (Format::Edl, "hello"), (Format::Kinoklip, "[1]")] {
+        for (f, junk) in [(Format::Otio, "{}"), (Format::FcpXml, "<x/>"), (Format::Edl, "hello")] {
             assert!(read(f, junk, &mut Project::new("x"), &HashMap::new()).is_err(), "{f:?}");
         }
     }
