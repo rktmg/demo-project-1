@@ -32,7 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev fonts-noto-core xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6
+          sudo apt-get install -y libasound2-dev fonts-noto-core xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 desktop-file-utils
       - name: FFmpeg
         run: |
           mkdir -p report
@@ -144,7 +144,8 @@ jobs:
           git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Logs of run $GITHUB_RUN_ID"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" ci-logs
       - name: Release with the installers
-        if: needs.build.result == 'success'
+        # Only programs that passed their tests and their trial were uploaded.
+        if: hashFiles('in/installer-*/*') != ''
         run: |
           v=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           files=(in/installer-*/*)

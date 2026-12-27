@@ -78,7 +78,12 @@ fn main() -> std::process::ExitCode {
     if let Some(s) = &start.shot {
         view = view.with_inner_size(s.size).with_decorations(false);
     }
-    let options = eframe::NativeOptions { viewport: view, ..Default::default() };
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport: view, ..Default::default() };
+    #[cfg(windows)]
+    {
+        options.renderer = eframe::Renderer::Wgpu;
+    }
     let r = eframe::run_native(
         yc_core::APP_NAME,
         options,
