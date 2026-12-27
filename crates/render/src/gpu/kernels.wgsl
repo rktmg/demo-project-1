@@ -636,7 +636,7 @@ fn e_glitch(p: vec2<f32>) -> vec4<f32> {
   let size = max(v(1) * unit(), 2.0);
   let split = v(2) * unit();
   let step = i32(floor(time() * v(3)));
-  let row = i32(floor(floor(p.y) / size));
+  let row = i32(floor((floor(p.y) + 0.5) / size));
   let hit = hash(row, step, 1) < k * 0.55;
   let fine = hash(i32(p.y) / 3, step, 5) < k * 0.08;
   var dx = 0.0;

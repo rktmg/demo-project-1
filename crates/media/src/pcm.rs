@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use yc_core::MediaItem;
@@ -180,7 +180,9 @@ fn fill(pcm: &Pcm, source: &Path, mono: bool) -> std::io::Result<()> {
         let _ = File::options().append(true).open(&target).and_then(|f| f.set_modified(SystemTime::now()));
         return Ok(());
     }
-    let part = target.with_extension(format!("part{}", std::process::id()));
+    // Every decoder writes its own file: two of them may work on the same sound at once.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let part = target.with_extension(format!("part{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let mut out = File::create(&part)?;
     *pcm.file.lock() = Some(File::open(&part)?);
     // Sound that starts late gets silence in front, so it stays in sync with the picture. Mono
@@ -221,8 +223,11 @@ fn fill(pcm: &Pcm, source: &Path, mono: bool) -> std::io::Result<()> {
         // Windows cannot rename a file that is open: close, rename, open again.
         let mut open = pcm.file.lock();
         *open = None;
-        std::fs::rename(&part, &target)?;
-        *open = Some(File::open(&target)?);
+        match std::fs::rename(&part, &target) {
+            Ok(()) => *open = Some(File::open(&target)?),
+            // Another decoder was quicker, and its file is in use: ours stays where it is.
+            Err(_) => *open = Some(File::open(&part)?),
+        }
     } else {
         let _ = std::fs::remove_file(&part);
     }

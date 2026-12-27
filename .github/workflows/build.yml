@@ -43,7 +43,7 @@ jobs:
         run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
       - run: rustup update stable
       - name: Test
-        run: cargo test --workspace --locked 2>&1 | tee report/test.log
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee report/test.log
       - name: Build
         run: cargo build --release --locked -p yamaarcut 2>&1 | tee report/build.log
       - name: Version

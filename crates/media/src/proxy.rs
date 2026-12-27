@@ -31,7 +31,9 @@ pub fn make_proxy(
 ) -> Result<(), String> {
     let dir = target.parent().ok_or("No folder for the proxy")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let part = target.with_extension(format!("part{}.mp4", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let part = target.with_extension(format!("part{}-{n}.mp4", std::process::id()));
     let h = height.min(item.height.max(2)) & !1;
     let w = ((item.width as f64 * h as f64 / item.height.max(1) as f64 / 2.0).round() as u32 * 2).max(2);
     let filter = format!("fps={}/{}:start_time=0,scale={w}:{h}:flags=bicubic", item.fps.num, item.fps.den);

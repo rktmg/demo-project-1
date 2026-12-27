@@ -855,6 +855,13 @@ mod tests {
     #[test]
     fn every_effect_is_the_same() {
         let Some(g) = gpu() else { return };
+        let mut wrong = Vec::new();
+        let mut check = |what: String, t: &Tex, want: &Image| {
+            let (mean, most) = apart(&g.download(t).expect("the card works"), want);
+            if mean >= 0.0012 {
+                wrong.push(format!("{what}: {mean} on average, {most} at most"));
+            }
+        };
         for (n, img) in [("full", picture(160, 90, 1.0)), ("cut out", cutout(160, 90))] {
             let t = g.upload(&img);
             for k in EffectKind::ALL {
@@ -869,16 +876,17 @@ mod tests {
                 for frame in [0, 7] {
                     let Some(got) = g.effect(&t, &e, frame, 25.0) else { continue };
                     let want = effects::apply(&img, &e, &mut Moment { frame, fps: 25.0, other: &mut |_| None });
-                    same(&format!("{k:?} {n} {frame}"), g, &got, &want);
+                    check(format!("{k:?} {n} {frame}"), &got, &want);
                 }
             }
         }
         for k in GeneratorKind::ALL {
             let e = Generator::new(*k);
             if let Some(got) = g.generate(&e, 160, 90, 9, 25.0) {
-                same(&format!("{k:?}"), g, &got, &effects::generate(&e, 160, 90, 9, 25.0));
+                check(format!("{k:?}"), &got, &effects::generate(&e, 160, 90, 9, 25.0));
             }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

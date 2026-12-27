@@ -22,7 +22,7 @@ fn make(name: &str, args: &[&str]) -> PathBuf {
     if !p.exists() {
         let out = command(Tool::Ffmpeg).args(["-v", "error", "-y"]).args(args).arg(&tmp).output().unwrap();
         assert!(out.status.success(), "{}", last_lines(&out.stderr, 5));
-        std::fs::rename(tmp, &p).unwrap();
+        assert!(std::fs::rename(tmp, &p).is_ok() || p.exists());
     }
     p
 }

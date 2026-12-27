@@ -36,7 +36,7 @@ fn sound(name: &str, seconds: f32, f: impl Fn(usize) -> [f32; 2]) -> PathBuf {
     }
     let tmp = path.with_extension(format!("{:?}.tmp", std::thread::current().id()));
     std::fs::write(&tmp, b).unwrap();
-    std::fs::rename(tmp, &path).unwrap();
+    assert!(std::fs::rename(tmp, &path).is_ok() || path.exists());
     path
 }
 

@@ -510,7 +510,7 @@ pub fn apply(img: &Image, e: &Effect, m: &mut Moment) -> Image {
             let (k, size, split) = (v(0), (v(1) * px).max(2.0), v(2) * px);
             let step = (time * v(3)).floor() as i64;
             return Image::from_fn(w, h, |x, y| {
-                let row = (y as f32 / size).floor() as i64;
+                let row = ((y as f32 + 0.5) / size).floor() as i64;
                 let hit = hash(row, step, 1) < k * 0.55;
                 let fine = hash(y as i64 / 3, step, 5) < k * 0.08;
                 let dx = if hit || fine { (hash(row, step, 2) - 0.5) * wf * 0.25 * k } else { 0.0 };
