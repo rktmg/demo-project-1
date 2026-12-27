@@ -543,8 +543,11 @@ fn shapes_brushes_tracks_and_scenes_in_the_node_viewer() {
     u.drag(mid - vec2(60.0, 0.0), mid + vec2(60.0, 10.0));
     let n = find(&graph(&mut u), NodeKind::Paint);
     assert!(n.strokes.len() == 1 && n.strokes[0].points.len() > 3);
-    let pic = viewed(&mut u, paint);
-    assert!(pic.pixel(pic.w / 2, pic.h / 2 + 1).iter().all(|v| *v > 240));
+    // The viewer draws on its own thread: the picture from before the stroke may still be there.
+    u.wait("the painted stroke", |a| {
+        let pic = a.comp.maker.as_ref().and_then(|m| m.ready()).filter(|r| r.0 == paint).and_then(|r| r.2);
+        pic.is_some_and(|p| p.pixel(p.w / 2, p.h / 2 + 1).iter().all(|v| *v > 240))
+    });
     // The tracker follows the picture.
     u.h.get_by_label("New Tracker").click();
     u.steps(4);

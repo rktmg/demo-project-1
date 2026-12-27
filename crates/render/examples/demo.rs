@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `demo FOLDER`: builds a project from Sunrise.mp4, Fractal.mp4, Pattern.mp4, Music.wav and
-//! Photo.png in a folder, to try the program with.
+//! Photo.png in a folder, to try the program with. Files that are not there yet are made with FFmpeg.
 use std::path::PathBuf;
 use yc_core::edit::SourceEdit;
 use yc_core::*;
 
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("name a folder"));
+    make_media(&dir);
     let mut d = Document::new(Project::new("Demo"));
     d.edit("Build", |p| {
         let m: Vec<Id> = ["Sunrise.mp4", "Fractal.mp4", "Pattern.mp4", "Music.wav", "Photo.png"]
@@ -172,4 +173,31 @@ fn opening() -> Comp {
         c.connect(from, to, i).unwrap();
     }
     c
+}
+
+/// Test pictures and sounds from FFmpeg's own generators.
+fn make_media(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let h264 = "-c:v libx264 -pix_fmt yuv420p -c:a aac -shortest";
+    let files = [
+        ("Sunrise.mp4", "-f lavfi -i gradients=s=1280x720:r=24:d=12:speed=0.03 -f lavfi -i sine=330:d=12", h264),
+        ("Fractal.mp4", "-f lavfi -i mandelbrot=s=1280x720:r=24 -t 10", "-c:v libx264 -pix_fmt yuv420p"),
+        ("Pattern.mp4", "-f lavfi -i testsrc=s=1280x720:r=24:d=8 -f lavfi -i sine=440:beep_factor=4:d=8", h264),
+        ("Music.wav", "-f lavfi -i sine=220:beep_factor=3:r=48000:d=40", "-ac 2"),
+        ("Photo.png", "-f lavfi -i gradients=s=1600x900:d=1", "-frames:v 1"),
+    ];
+    for (name, from, to) in files {
+        let path = dir.join(name);
+        if path.exists() {
+            continue;
+        }
+        let ok = yc_media::command(yc_media::Tool::Ffmpeg)
+            .args(["-v", "error", "-y"])
+            .args(from.split(' '))
+            .args(to.split(' '))
+            .arg(&path)
+            .status()
+            .expect("FFmpeg is needed");
+        assert!(ok.success(), "{name} could not be made");
+    }
 }

@@ -34,5 +34,6 @@ fn a_plug_in_is_found_shown_and_heard() {
     let gone = AudioFx::plugin(PluginRef { path: "/nowhere.clap".into(), ..r });
     dsp::make_for(&gone).run(&mut buf, &[], None);
     assert!((buf[0] - 0.3).abs() < 1e-6);
-    std::fs::remove_dir_all(dir).unwrap();
+    // Windows keeps a loaded plug-in's file: what cannot be removed stays in the temporary folder.
+    let _ = std::fs::remove_dir_all(dir);
 }
