@@ -1,7 +1,12 @@
 name: build
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -9,26 +14,143 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, name: linux-x86_64 }
-          - { os: macos-latest, name: macos-arm64 }
-          - { os: windows-latest, name: windows-x86_64 }
+          - { os: ubuntu-22.04, name: linux-x86_64, ffmpeg: linux-x64 }
+          - { os: macos-latest, name: macos-arm64, ffmpeg: darwin-arm64 }
+          - { os: macos-15-intel, name: macos-x86_64, ffmpeg: darwin-x64 }
+          - { os: windows-latest, name: windows-x86_64, ffmpeg: win32-x64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg fonts-noto-core
-      - if: runner.os == 'macOS'
-        run: brew install ffmpeg
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev fonts-noto-core xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6
+      - name: FFmpeg
+        run: |
+          mkdir -p report
+          bash packaging/fetch-ffmpeg.sh ${{ matrix.ffmpeg }} ffmpeg-bin 2>&1 | tee report/ffmpeg.log
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/ffmpeg-bin" >> "$GITHUB_PATH"; else echo "$PWD/ffmpeg-bin" >> "$GITHUB_PATH"; fi
+      - name: Windows runtime inside the program
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
       - run: rustup update stable
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p yamaarcut
+      - name: Test
+        run: cargo test --workspace --locked 2>&1 | tee report/test.log
+      - name: Build
+        run: cargo build --release --locked -p yamaarcut 2>&1 | tee report/build.log
+      - name: Version
+        id: version
+        run: echo "v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Demo project
+        run: cargo run --release --locked -p yc-render --example demo demo 2>&1 | tee report/demo.log
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          {
+            bash packaging/linux.sh target/release/yamaarcut ffmpeg-bin ${{ steps.version.outputs.v }} dist
+            sudo apt-get install -y ./dist/*.deb
+          } 2>&1 | tee report/package.log
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          arch=${{ matrix.name == 'macos-arm64' && 'apple-silicon' || 'intel' }}
+          mkdir -p dist
+          bash packaging/macos.sh target/release/yamaarcut ffmpeg-bin ${{ steps.version.outputs.v }} "dist/YamAarCut-${{ steps.version.outputs.v }}-macos-$arch.dmg" 2>&1 | tee report/package.log
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          {
+            mkdir -p stage dist
+            cp target/release/yamaarcut.exe ffmpeg-bin/ffmpeg.exe ffmpeg-bin/ffprobe.exe ffmpeg-bin/FFMPEG-*.txt stage/
+            cp LICENSE.md stage/LICENSE.txt
+            cp crates/render/fonts/OFL.txt stage/FONT-LICENSE.txt
+            command -v iscc || [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y
+            iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+            MSYS_NO_PATHCONV=1 "$iscc" /DVersion=${{ steps.version.outputs.v }} "/DSource=$(cygpath -w "$PWD/stage")" "/DOutput=$(cygpath -w "$PWD/dist")" 'packaging\windows.iss'
+          } 2>&1 | tee report/package.log
+      - name: Try the installed program
+        run: |
+          {
+            set -x
+            case "$RUNNER_OS" in
+              Linux) app=/usr/bin/yamaarcut ;;
+              macOS)
+                hdiutil attach dist/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+                cp -R "$RUNNER_TEMP/dmg/YamAarCut.app" "$RUNNER_TEMP/"
+                hdiutil detach "$RUNNER_TEMP/dmg"
+                app="$RUNNER_TEMP/YamAarCut.app/Contents/MacOS/yamaarcut" ;;
+              Windows)
+                MSYS_NO_PATHCONV=1 ./dist/*-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER "/DIR=$(cygpath -w "$RUNNER_TEMP/installed")"
+                app="$(cygpath -u "$RUNNER_TEMP")/installed/yamaarcut.exe" ;;
+            esac
+            # Without the build's FFmpeg on the path: the installed one has to be found.
+            clean=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v ffmpeg-bin | paste -sd: -)
+            PATH="$clean" "$app" --version
+            PATH="$clean" "$app" info demo/Sunrise.mp4
+            PATH="$clean" "$app" export demo/Demo.yacut demo/out.mp4 --height 360
+            ffmpeg-bin/ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv demo/out.mp4
+            if [ "$RUNNER_OS" = Linux ]; then
+              APPIMAGE_EXTRACT_AND_RUN=1 ./dist/*.AppImage --version
+              APPIMAGE_EXTRACT_AND_RUN=1 ./dist/*.AppImage export demo/Demo.yacut demo/out2.mp4 --height 360
+            fi
+          } 2>&1 | tee report/installed.log
+      - name: Picture of the window
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a -s "-screen 0 1600x900x24" yamaarcut screenshot demo/Demo.yacut report/window.png --at 62 --select Title ;;
+            macOS) "$RUNNER_TEMP/YamAarCut.app/Contents/MacOS/yamaarcut" screenshot demo/Demo.yacut report/window.png --at 62 --select Title ;;
+            Windows) "$(cygpath -u "$RUNNER_TEMP")/installed/yamaarcut.exe" screenshot demo/Demo.yacut report/window.png --at 62 --select Title ;;
+          esac 2>&1 | tee report/window.log
       - uses: actions/upload-artifact@v4
         with:
-          name: yamaarcut-${{ matrix.name }}
-          path: |
-            target/release/yamaarcut
-            target/release/yamaarcut.exe
+          name: installer-${{ matrix.name }}
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.name }}
+          path: report
+
+  publish:
+    needs: build
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+      - name: Keep the logs on the branch ci-logs
+        run: |
+          mkdir logs && cp -r in/report-* logs/
+          echo "commit $GITHUB_SHA, run $GITHUB_RUN_ID, build ${{ needs.build.result }}" > logs/README.txt
+          cd logs
+          git init -q -b ci-logs
+          git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Logs of run $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" ci-logs
+      - name: Release with the installers
+        if: needs.build.result == 'success'
+        run: |
+          v=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          files=(in/installer-*/*)
+          (cd in && sha256sum installer-*/* | sed 's# installer-[^/]*/# #') > SHA256SUMS.txt
+          if gh release view "$v" >/dev/null 2>&1; then
+            gh release upload "$v" "${files[@]}" SHA256SUMS.txt --clobber
+          else
+            gh release create "$v" "${files[@]}" SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "YamAarCut $v (test build)" --notes-file packaging/release-notes.md
+          fi

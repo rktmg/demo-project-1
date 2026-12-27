@@ -8,6 +8,11 @@ Kinoklip's; its name, icon and artwork are not used here. It is not affiliated w
 
 [Compositing](docs/composite.png), [Color](docs/color.png), [Audio](docs/audio.png), [in Nepali](docs/nepali.png)
 
+## Download
+
+Installers for macOS, Windows and Linux are on the [releases page](https://github.com/rktmg/demo-project-1/releases).
+They bring their own FFmpeg.
+
 ## Build and run
 
 You need [Rust](https://rustup.rs) and FFmpeg (the programs `ffmpeg` and `ffprobe`).
@@ -50,7 +55,7 @@ yamaarcut export film.yacut film.mp4 --format h264 --quality high
 
 Where it was tried: on Linux with a software graphics driver, and the Windows program under Wine (window and export).
 The macOS code compiles but has never run. No real graphics card, loudspeaker or microphone was at hand.
-`.github/workflows/build.yml` builds and tests all three systems once the repository is on GitHub.
+`.github/workflows/build.yml` builds, tests and packages all three systems.
 
 ## What is not there
 

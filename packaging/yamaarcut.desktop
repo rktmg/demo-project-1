@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=YamAarCut
+Comment=Video editor
+Exec=yamaarcut %f
+Icon=yamaarcut
+Categories=AudioVideo;Video;AudioVideoEditing;
+Terminal=false
+StartupWMClass=yamaarcut

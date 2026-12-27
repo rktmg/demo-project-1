@@ -71,6 +71,7 @@ fn main() -> std::process::ExitCode {
     let mut view = egui::ViewportBuilder::default()
         .with_title(yc_core::APP_NAME)
         .with_app_id("yamaarcut")
+        .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-256.png")).unwrap_or_default())
         .with_inner_size([1480.0, 880.0])
         .with_min_inner_size([960.0, 600.0])
         .with_drag_and_drop(true);
