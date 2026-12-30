@@ -1,0 +1,731 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded nohash-hasher v0.2.0
+  Downloaded macro_rules_attribute v0.2.3
+  Downloaded accesskit v0.25.2
+  Downloaded linebender_resource_handle v0.1.1
+  Downloaded macro_rules_attribute-proc_macro v0.2.3
+  Downloaded libloading v0.9.1
+  Downloaded naga-types v30.0.2
+  Downloaded naga-types v31.0.1
+  Downloaded glutin_egl_sys v0.7.1
+  Downloaded range-alloc v0.1.5
+  Downloaded libloading v0.8.9
+  Downloaded num-complex v0.4.6
+  Downloaded yoke v0.8.4
+  Downloaded lock_api v0.4.14
+  Downloaded renderdoc-sys v1.1.0
+  Downloaded transpose v0.2.3
+  Downloaded scopeguard v1.2.0
+  Downloaded type-map v0.5.1
+  Downloaded quick-error v2.0.1
+  Downloaded sys-locale v0.3.2
+  Downloaded pollster v1.0.3
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded primal-check v0.3.4
+  Downloaded profiling v1.0.18
+  Downloaded rustc-hash v1.1.0
+  Downloaded rustc-hash v2.1.5
+  Downloaded serde_spanned v1.1.3
+  Downloaded unicode-linebreak v0.1.5
+  Downloaded adler2 v2.0.1
+  Downloaded pastey v0.2.4
+  Downloaded pkg-config v0.3.34
+  Downloaded presser v0.3.1
+  Downloaded dasp_sample v0.11.0
+  Downloaded litrs v1.1.0
+  Downloaded polycool v0.4.0
+  Downloaded raw-window-handle v0.6.2
+  Downloaded log v0.4.35
+  Downloaded memmap2 v0.9.12
+  Downloaded num-integer v0.1.47
+  Downloaded peniko v0.6.1
+  Downloaded pin-project-lite v0.2.19
+  Downloaded png v0.18.1
+  Downloaded quote v1.0.47
+  Downloaded realfft v3.5.1
+  Downloaded self_cell v1.3.0
+  Downloaded serde_derive v1.0.230
+  Downloaded simd-adler32 v0.3.10
+  Downloaded smol_str v0.2.2
+  Downloaded smol_str v0.3.7
+  Downloaded static_assertions v1.1.0
+  Downloaded strength_reduce v0.2.4
+  Downloaded synstructure v0.14.0
+  Downloaded termcolor v1.4.1
+  Downloaded thiserror v2.0.24
+  Downloaded thiserror-impl v2.0.24
+  Downloaded toml_datetime v1.1.3+spec-1.1.0
+  Downloaded toml_parser v1.1.7+spec-1.1.0
+  Downloaded toml_writer v1.2.0+spec-1.1.0
+  Downloaded tracing-attributes v0.1.32
+  Downloaded unicode-general-category v1.1.0
+  Downloaded autocfg v1.5.2
+  Downloaded bit-set v0.10.0
+  Downloaded clipboard-win v5.5.1
+  Downloaded easyfft v0.4.2
+  Downloaded miniz_oxide v0.8.9
+  Downloaded miniz_oxide v0.9.1
+  Downloaded num-traits v0.2.19
+  Downloaded once_cell v1.21.4
+  Downloaded ordered-float v5.5.1
+  Downloaded parking_lot v0.12.5
+  Downloaded parking_lot_core v0.9.12
+  Downloaded proc-macro2 v1.0.108
+  Downloaded rangemap v1.10.0
+  Downloaded rayon-core v1.13.0
+  Downloaded rfd v0.18.0
+  Downloaded roxmltree v0.21.3
+  Downloaded serde_core v1.0.230
+  Downloaded slotmap v1.1.1
+  Downloaded smallvec v1.16.7
+  Downloaded toml v1.2.3+spec-1.1.0
+  Downloaded tracing-core v0.1.37
+  Downloaded unicode-bidi v0.3.18
+  Downloaded windows-link v0.2.1
+  Downloaded arboard v3.7.0
+  Downloaded bytemuck v1.25.2
+  Downloaded codespan-reporting v0.13.1
+  Downloaded memchr v2.8.4
+  Downloaded moxcms v0.8.2
+  Downloaded nnnoiseless v0.5.2
+  Downloaded serde v1.0.230
+  Downloaded spirv v0.4.0+sdk-1.4.341.0
+  Downloaded tiff v0.11.3
+  Downloaded tinyvec v1.13.3
+  Downloaded tracing v0.1.45
+  Downloaded serde_json v1.0.157
+  Downloaded yoke-derive v0.8.4
+  Downloaded accesskit_winit v0.34.3
+  Downloaded kittest v0.5.0
+  Downloaded kurbo v0.13.2
+  Downloaded libm v0.2.16
+  Downloaded rayon v1.12.0
+  Downloaded ttf-parser v0.25.1
+  Downloaded wgpu-core-deps-windows v31.0.1
+  Downloaded wgpu-core-deps-windows-linux-android v30.0.2
+  Downloaded windows-interface v0.59.3
+  Downloaded windows-targets v0.52.6
+  Downloaded clap-sys v0.6.0
+  Downloaded skrifa v0.40.0
+  Downloaded swash v0.2.11
+  Downloaded winapi-util v0.1.11
+  Downloaded equivalent v1.0.3
+  Downloaded error-code v3.4.0
+  Downloaded fearless_simd_macros v0.1.0
+  Downloaded generic_singleton v0.5.3
+  Downloaded glutin_wgl_sys v0.6.1
+  Downloaded rustfft v6.4.1
+  Downloaded skrifa v0.49.0
+  Downloaded syn v2.0.119
+  Downloaded syn v3.0.10
+  Downloaded zerofrom v0.1.8
+  Downloaded itoa v1.0.19
+  Downloaded read-fonts v0.37.0
+  Downloaded skrifa v0.50.0
+  Downloaded windows-result v0.4.1
+  Downloaded windows-implement v0.60.2
+  Downloaded earcutr v0.4.3
+  Downloaded glutin-winit v0.5.0
+  Downloaded wgpu-naga-bridge v30.0.2
+  Downloaded wgpu-naga-bridge v31.0.1
+  Downloaded wgpu-sync v31.0.1
+  Downloaded windows-collections v0.3.2
+  Downloaded windows-numerics v0.3.1
+  Downloaded windows-threading v0.2.1
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded guillotiere v0.7.0
+  Downloaded khronos-egl v6.0.0
+  Downloaded web-time v1.1.0
+  Downloaded windows-future v0.3.2
+  Downloaded windows-strings v0.5.1
+  Downloaded array-init v2.1.0
+  Downloaded cfg-if v1.0.5
+  Downloaded dpi v0.1.2
+  Downloaded either v1.19.0
+  Downloaded fax v0.2.7
+  Downloaded foldhash v0.2.0
+  Downloaded zmij v1.0.23
+  Downloaded version_check v0.9.5
+  Downloaded cursor-icon v1.2.0
+  Downloaded gl_generator v0.14.0
+  Downloaded font-types v0.12.7
+  Downloaded emath v0.38.1
+  Downloaded fdeflate v0.3.7
+  Downloaded font-types v0.11.3
+  Downloaded unicode-ident v1.0.27
+  Downloaded weezl v0.1.12
+  Downloaded yazi v0.2.2
+  Downloaded unicode-script v0.5.9
+  Downloaded zune-core v0.5.6
+  Downloaded zeno v0.3.3
+  Downloaded windows-core v0.62.2
+  Downloaded gpu-allocator v0.28.0
+  Downloaded getrandom v0.4.4
+  Downloaded unicode-properties v0.1.5
+  Downloaded xml-rs v0.8.29
+  Downloaded accesskit_consumer v0.39.3
+  Downloaded byteorder-lite v0.1.0
+  Downloaded core_maths v0.1.1
+  Downloaded glifo v0.5.0
+  Downloaded accesskit_windows v0.35.3
+  Downloaded glutin v0.32.3
+  Downloaded half v2.7.1
+  Downloaded uuid v1.30.0
+  Downloaded winresource v0.1.34
+  Downloaded ahash v0.8.17
+  Downloaded egui_kittest v0.38.1
+  Downloaded anymap3 v1.1.0
+  Downloaded ecolor v0.38.1
+  Downloaded euclid v0.22.14
+  Downloaded indexmap v2.15.0
+  Downloaded flate2 v1.1.11
+  Downloaded fontdb v0.23.0
+  Downloaded unicode-segmentation v1.14.0
+  Downloaded zerocopy-derive v0.8.66
+  Downloaded itertools v0.11.0
+  Downloaded vello_cpu v0.4.0
+  Downloaded epaint v0.38.1
+  Downloaded glow v0.17.0
+  Downloaded glow v0.18.0
+  Downloaded hashbrown v0.16.1
+  Downloaded itertools v0.15.0
+  Downloaded vello_common v0.4.0
+  Downloaded wgpu-types v30.0.2
+  Downloaded wgpu-types v31.0.1
+  Downloaded hashbrown v0.17.2
+  Downloaded winnow v1.0.5
+  Downloaded zlib-rs v0.6.10
+  Downloaded unicode-width v0.2.3
+  Downloaded zune-jpeg v0.5.19
+  Downloaded cpal v0.18.2
+  Downloaded wgpu v30.0.2
+  Downloaded harfrust v0.5.2
+  Downloaded zerocopy v0.8.66
+  Downloaded image v0.25.10
+  Downloaded harfrust v0.15.0
+  Downloaded wgpu v31.0.1
+  Downloaded naga v30.0.2
+  Downloaded libc v0.2.192
+  Downloaded wgpu-core v31.0.1
+  Downloaded wgpu-core v30.0.2
+  Downloaded wgpu-hal v30.0.2
+  Downloaded fearless_simd v1.4.0
+  Downloaded bytemuck_derive v1.12.1
+  Downloaded cfg_aliases v0.2.2
+  Downloaded document-features v0.2.12
+  Downloaded arrayvec v0.7.9
+  Downloaded bit-set v0.11.1
+  Downloaded bit-vec v0.10.2
+  Downloaded color v0.3.3
+  Downloaded concurrent-queue v2.5.0
+  Downloaded crossbeam-deque v0.8.8
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded egui_glow v0.38.1
+  Downloaded allocator-api2 v0.2.22
+  Downloaded bit-vec v0.9.1
+  Downloaded crc32fast v1.5.6
+  Downloaded egui-wgpu v0.38.1
+  Downloaded egui-winit v0.38.1
+  Downloaded bitflags v2.13.2
+  Downloaded crossbeam-epoch v0.9.21
+  Downloaded khronos_api v3.1.0
+  Downloaded wgpu-hal v31.0.1
+  Downloaded naga v31.0.1
+  Downloaded winit v0.30.13
+  Downloaded read-fonts v0.46.0
+  Downloaded read-fonts v0.47.0
+  Downloaded eframe v0.38.1
+  Downloaded pxfm v0.2.4
+  Downloaded epaint_default_fonts v0.38.1
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded ash v0.38.0+1.3.281
+  Downloaded egui v0.38.1
+  Downloaded windows-sys v0.61.2
+  Downloaded windows-sys v0.52.0
+  Downloaded cosmic-text v0.19.0
+  Downloaded windows v0.62.2
+   Compiling proc-macro2 v1.0.108
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libm v0.2.16
+   Compiling windows-link v0.2.1
+   Compiling autocfg v1.5.2
+   Compiling num-traits v0.2.19
+   Compiling cfg_aliases v0.2.2
+   Compiling foldhash v0.2.0
+   Compiling smallvec v1.16.7
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling once_cell v1.21.4
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling hashbrown v0.17.2
+   Compiling log v0.4.35
+   Compiling thiserror v2.0.24
+   Compiling parking_lot_core v0.9.12
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling arrayvec v0.7.9
+   Compiling parking_lot v0.12.5
+   Compiling zerocopy v0.8.66
+   Compiling equivalent v1.0.3
+   Compiling serde_core v1.0.230
+   Compiling khronos_api v3.1.0
+   Compiling windows-strings v0.5.1
+   Compiling windows-result v0.4.1
+   Compiling raw-window-handle v0.6.2
+   Compiling xml-rs v0.8.29
+   Compiling gl_generator v0.14.0
+   Compiling indexmap v2.15.0
+   Compiling synstructure v0.14.0
+   Compiling rustc-hash v1.1.0
+   Compiling version_check v0.9.5
+   Compiling windows-threading v0.2.1
+   Compiling static_assertions v1.1.0
+   Compiling serde v1.0.230
+   Compiling libloading v0.8.9
+   Compiling profiling v1.0.18
+   Compiling unicode-width v0.2.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling codespan-reporting v0.13.1
+   Compiling glutin_wgl_sys v0.6.1
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling libc v0.2.192
+   Compiling ash v0.38.0+1.3.281
+   Compiling allocator-api2 v0.2.22
+   Compiling khronos-egl v6.0.0
+   Compiling hashbrown v0.16.1
+   Compiling presser v0.3.1
+   Compiling zmij v1.0.23
+   Compiling unicode-segmentation v1.14.0
+   Compiling linebender_resource_handle v0.1.1
+   Compiling num-integer v0.1.47
+   Compiling ordered-float v5.5.1
+   Compiling renderdoc-sys v1.1.0
+   Compiling serde_json v1.0.157
+   Compiling memchr v2.8.4
+   Compiling either v1.19.0
+   Compiling range-alloc v0.1.5
+   Compiling strength_reduce v0.2.4
+   Compiling itoa v1.0.19
+   Compiling zerocopy-derive v0.8.66
+   Compiling windows-implement v0.60.2
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.24
+   Compiling windows-interface v0.59.3
+   Compiling bytemuck v1.25.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling windows-core v0.62.2
+   Compiling windows-future v0.3.2
+   Compiling windows-collections v0.3.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows v0.62.2
+   Compiling serde_derive v1.0.230
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling half v2.7.1
+   Compiling font-types v0.12.7
+   Compiling transpose v0.2.3
+   Compiling roxmltree v0.21.3
+   Compiling primal-check v0.3.4
+   Compiling crossbeam-utils v0.8.23
+   Compiling yoke v0.8.4
+   Compiling self_cell v1.3.0
+   Compiling naga-types v31.0.1
+   Compiling naga v31.0.1
+   Compiling epaint_default_fonts v0.38.1
+   Compiling pastey v0.2.4
+   Compiling litrs v1.1.0
+   Compiling macro_rules_attribute-proc_macro v0.2.3
+   Compiling bit-vec v0.10.2
+   Compiling bit-set v0.11.1
+   Compiling document-features v0.2.12
+   Compiling num-complex v0.4.6
+   Compiling macro_rules_attribute v0.2.3
+   Compiling yc-core v0.1.0 (D:\a\demo-project-1\demo-project-1\crates\core)
+   Compiling rustfft v6.4.1
+   Compiling core_maths v0.1.1
+   Compiling realfft v3.5.1
+   Compiling wgpu-types v31.0.1
+   Compiling gpu-allocator v0.28.0
+   Compiling wgpu-hal v31.0.1
+   Compiling crossbeam-epoch v0.9.21
+   Compiling wgpu-naga-bridge v31.0.1
+   Compiling font-types v0.11.3
+   Compiling slotmap v1.1.1
+   Compiling wgpu-sync v31.0.1
+   Compiling crossbeam-deque v0.8.8
+   Compiling glow v0.18.0
+   Compiling rustc-hash v2.1.5
+   Compiling read-fonts v0.37.0
+   Compiling read-fonts v0.47.0
+   Compiling wgpu-core v31.0.1
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling anymap3 v1.1.0
+   Compiling rayon-core v1.13.0
+   Compiling generic_singleton v0.5.3
+   Compiling wgpu-core-deps-windows v31.0.1
+   Compiling yc-media v0.1.0 (D:\a\demo-project-1\demo-project-1\crates\media)
+   Compiling skrifa v0.50.0
+   Compiling ttf-parser v0.25.1
+   Compiling polycool v0.4.0
+   Compiling wgpu v31.0.1
+   Compiling uuid v1.30.0
+   Compiling zeno v0.3.3
+   Compiling yazi v0.2.2
+   Compiling memmap2 v0.9.12
+   Compiling array-init v2.1.0
+   Compiling tinyvec v1.13.3
+   Compiling fontdb v0.23.0
+   Compiling easyfft v0.4.2
+   Compiling swash v0.2.11
+   Compiling accesskit v0.25.2
+   Compiling kurbo v0.13.2
+   Compiling skrifa v0.40.0
+   Compiling harfrust v0.5.2
+   Compiling concurrent-queue v2.5.0
+   Compiling color v0.3.3
+   Compiling itertools v0.11.0
+   Compiling euclid v0.22.14
+   Compiling unicode-linebreak v0.1.5
+   Compiling rangemap v1.10.0
+   Compiling unicode-bidi v0.3.18
+   Compiling sys-locale v0.3.2
+   Compiling smol_str v0.3.7
+   Compiling unicode-script v0.5.9
+   Compiling cosmic-text v0.19.0
+   Compiling guillotiere v0.7.0
+   Compiling earcutr v0.4.3
+   Compiling peniko v0.6.1
+   Compiling windows-targets v0.52.6
+   Compiling rayon v1.12.0
+   Compiling nnnoiseless v0.5.2
+   Compiling read-fonts v0.46.0
+   Compiling naga-types v30.0.2
+   Compiling fearless_simd_macros v0.1.0
+   Compiling ahash v0.8.17
+   Compiling naga v30.0.2
+   Compiling libloading v0.9.1
+   Compiling unicode-general-category v1.1.0
+   Compiling simd-adler32 v0.3.10
+   Compiling bit-vec v0.9.1
+   Compiling fearless_simd v1.4.0
+   Compiling clap-sys v0.6.0
+   Compiling vello_common v0.4.0
+   Compiling bit-set v0.10.0
+   Compiling windows-sys v0.52.0
+   Compiling emath v0.38.1
+   Compiling winnow v1.0.5
+   Compiling adler2 v2.0.1
+   Compiling crc32fast v1.5.6
+   Compiling ecolor v0.38.1
+   Compiling vello_cpu v0.4.0
+   Compiling yc-render v0.1.0 (D:\a\demo-project-1\demo-project-1\crates\render)
+   Compiling wgpu-types v30.0.2
+   Compiling harfrust v0.15.0
+   Compiling skrifa v0.49.0
+   Compiling wgpu-hal v30.0.2
+   Compiling winit v0.30.13
+   Compiling tracing-core v0.1.37
+   Compiling unicode-properties v0.1.5
+   Compiling nohash-hasher v0.2.0
+   Compiling pin-project-lite v0.2.19
+   Compiling glow v0.17.0
+   Compiling tracing v0.1.45
+   Compiling epaint v0.38.1
+   Compiling wgpu-naga-bridge v30.0.2
+   Compiling miniz_oxide v0.9.1
+   Compiling accesskit_consumer v0.39.3
+   Compiling itertools v0.15.0
+   Compiling dpi v0.1.2
+   Compiling smol_str v0.2.2
+   Compiling cursor-icon v1.2.0
+   Compiling egui v0.38.1
+   Compiling flate2 v1.1.11
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling glutin_egl_sys v0.7.1
+   Compiling wgpu-core v30.0.2
+   Compiling pxfm v0.2.4
+   Compiling moxcms v0.8.2
+   Compiling png v0.18.1
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling glutin v0.32.3
+   Compiling wgpu v30.0.2
+   Compiling windows-sys v0.61.2
+   Compiling error-code v3.4.0
+   Compiling byteorder-lite v0.1.0
+   Compiling image v0.25.10
+   Compiling clipboard-win v5.5.1
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling accesskit_windows v0.35.3
+   Compiling glutin-winit v0.5.0
+   Compiling web-time v1.1.0
+   Compiling accesskit_winit v0.34.3
+   Compiling arboard v3.7.0
+   Compiling winresource v0.1.34
+   Compiling type-map v0.5.1
+   Compiling cpal v0.18.2
+   Compiling rfd v0.18.0
+   Compiling egui-wgpu v0.38.1
+   Compiling yamaarcut v0.1.0 (D:\a\demo-project-1\demo-project-1\crates\app)
+   Compiling egui-winit v0.38.1
+   Compiling egui_glow v0.38.1
+   Compiling kittest v0.5.0
+   Compiling dasp_sample v0.11.0
+   Compiling pollster v1.0.3
+   Compiling eframe v0.38.1
+   Compiling egui_kittest v0.38.1
+    Finished `test` profile [optimized + debuginfo] target(s) in 13m 42s
+     Running unittests src\main.rs (target\debug\build\yamaarcut/d3cfa248c5fe0b88\out\yamaarcut-d3cfa248c5fe0b88.exe)
+
+running 33 tests
+test audio_out::tests::a_gap_in_the_sound_holds_the_picture_back ... ok
+test commands::tests::every_shortcut_names_a_command_and_a_key ... ok
+test commands::tests::own_shortcuts_win ... ok
+test exchange::tests::old_encodings_are_read ... ok
+test audio_out::tests::the_clock_is_smooth_and_follows_the_device ... ok
+test prefs::tests::one_bad_entry_leaves_the_others_alone ... ok
+test audio_in::tests::recordings_are_files_others_can_read ... ok
+test tests::blade_split_join_and_deletes ... ok
+test tests::a_drag_moves_the_pair_and_is_one_step ... ok
+test tests::edges_trim_roll_and_ripple ... ok
+test tests::a_picture_is_built_from_nodes ... ok
+test tests::keyframes_are_moved_and_shaped ... ok
+test tests::library_items_land_on_the_timeline ... ok
+test tests::marks_copies_and_locked_tracks ... ok
+test tests::moves_snap_and_escape_takes_them_back ... ok
+test tests::pages_menus_and_inspector_open ... ok
+test tests::rubber_band_and_zoom ... ok
+test tests::playback_keeps_time_and_stops_at_the_end ... ok
+test tests::settings_palette_and_all_pages ... ok
+test tests::the_sound_device_is_the_clock ... ignored
+test tests::transitions_fades_and_volume_with_the_mouse ... ok
+test tests::unsaved_work_is_asked_about ... ok
+test tests::vim_keys_edit_the_timeline ... ok
+test ui::color::tests::wheel_positions_survive_the_trip_through_channels ... ok
+test ui::keyframes::tests::a_key_stays_smooth_while_one_handle_is_pulled ... ok
+test ui::keyframes::tests::keys_move_over_others_and_stay_in_range ... ok
+test ui::mixer::tests::fader_positions_and_levels_agree ... ok
+test ui::multicam::tests::cells_cover_the_frame ... ok
+test ui::windows::tests::ranges_grow_and_shrink_towards_a_colour ... ok
+test vim::tests::commands_are_read_with_counts_registers_and_objects ... ok
+test tests::grading_with_nodes_windows_tracker_and_stills ... ok
+test tests::export_from_the_deliver_page ... ok
+test tests::shapes_brushes_tracks_and_scenes_in_the_node_viewer ... ok
+
+test result: ok. 32 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 13.21s
+
+     Running unittests src\lib.rs (target\debug\build\yc-core/bafe1839a7d130f9\out\yc_core-bafe1839a7d130f9.exe)
+
+running 40 tests
+test anim::tests::eases_meet_their_ends_and_never_overshoot ... ok
+test anim::tests::interpolates_and_holds_the_ends ... ok
+test anim::tests::a_recorded_movement_needs_few_keys ... ok
+test anim::tests::removing_the_last_key_keeps_the_value ... ok
+test audiofx::tests::every_effect_is_in_one_group ... ok
+test audiofx::tests::presets_name_values_that_exist ... ok
+test anim::tests::own_curves_move_as_drawn_and_can_be_parted ... ok
+test colorspace::tests::mid_grey_lands_on_mid_grey ... ok
+test base64::tests::there_and_back ... ok
+test colorspace::tests::gamuts_keep_white ... ok
+test comp::tests::a_second_picture_comes_through_a_merge ... ok
+test comp::tests::masks_and_things_in_space_find_their_place ... ok
+test comp::tests::wires_refuse_circles_and_wrong_kinds ... ok
+test curve::tests::hue_curves_meet_at_red ... ok
+test curve::tests::identity_and_monotone ... ok
+test comp::tests::every_kind_has_a_sound_description ... ok
+test exchange::tests::addresses_and_rates ... ok
+test eval::tests::prints_change_with_what_is_seen_and_only_then ... ok
+test exchange::tests::edl_keeps_one_picture_track_and_its_sound ... ok
+test exchange::tests::save_samples ... ignored
+test exchange::tests::otio_of_others_is_understood ... ok
+test exchange::tests::fcpxml_keeps_the_cut_and_the_basics ... ok
+test expr::tests::formulas_follow_the_usual_order ... ok
+test expr::tests::mistakes_are_explained ... ok
+test grade::tests::a_qualifier_picks_its_colour ... ok
+test grade::tests::nodes_group_by_their_wires ... ok
+test nest::tests::a_compound_clip_opens_up_to_what_it_was ... ok
+test nest::tests::another_frame_rate_keeps_the_moments ... ok
+test nest::tests::a_speed_curve_covers_the_right_media ... ok
+test path::tests::a_track_carries_points_along ... ok
+test path::tests::outlines_blend_between_keys ... ok
+test nest::tests::multicam_lines_up_and_cuts ... ok
+test slots::tests::every_place_can_be_read_changed_and_named ... ok
+test subtitles::tests::overlapping_captions_get_a_second_track ... ok
+test subtitles::tests::reads_srt_and_vtt ... ok
+test exchange::tests::otio_brings_everything_back ... ok
+test time::tests::long_timelines_do_not_drift_in_samples ... ok
+test time::tests::timecode_round_trip ... ok
+test time::tests::frames_survive_a_trip_through_microseconds ... ok
+test time::tests::drop_frame_keeps_up_with_the_clock ... ok
+
+test result: ok. 39 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\edits.rs (target\debug\build\yc-core/45f6c360d87bf1bf\out\edits-45f6c360d87bf1bf.exe)
+
+running 16 tests
+test insert_ripples_only_sync_locked_unlocked_tracks ... ok
+test locked_tracks_never_change ... ok
+test a_cut_linked_pair_becomes_two_pairs ... ok
+test moving_past_the_top_track_makes_one ... ok
+test overwriting_the_middle_leaves_both_ends_with_their_picture ... ok
+test place_on_top_append_and_replace ... ok
+test reversed_clips_keep_their_picture_when_cut ... ok
+test grades_of_the_first_format_move_into_a_node ... ok
+test ripple_delete_keeps_other_tracks_in_sync_when_they_have_room ... ok
+test roll_slip_and_slide ... ok
+test three_point_rules ... ok
+test transitions_need_handles_and_shrink_with_their_clips ... ok
+test trims_stop_at_media_and_neighbours ... ok
+test undo_redo_and_gestures ... ok
+test projects_survive_saving ... ok
+test random_edits_keep_every_rule ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+
+     Running unittests src\lib.rs (target\debug\build\yc-media/71fb296712f229f4\out\yc_media-71fb296712f229f4.exe)
+
+running 3 tests
+test probe::tests::odd_rates_become_usable_ones ... ok
+test probe::tests::pixel_formats_tell_their_depth ... ok
+test sync::tests::finds_a_known_shift ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\decode.rs (target\debug\build\yc-media/97deb7219711708b\out\decode-97deb7219711708b.exe)
+
+running 5 tests
+test probing_reads_shape_and_refuses_nonsense ... ok
+test sound_is_sample_exact ... ok
+test deep_colour_and_proxies ... ok
+test finds_cuts_and_lines_up_sound ... ok
+test every_frame_is_the_one_asked_for ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.64s
+
+     Running unittests src\lib.rs (target\debug\build\yc-render/941803ff237cbda8\out\yc_render-941803ff237cbda8.exe)
+
+running 60 tests
+test compose::tests::a_neutral_graph_changes_nothing ... ok
+test compose::tests::masks_combine_in_a_chain ... ok
+test compose::tests::formulas_paint_and_channels ... ok
+test compose::tests::merges_place_mask_and_join ... ok
+test compose::tests::nodes_can_look_at_other_times ... ok
+test compose::tests::particles_do_not_depend_on_the_way_there ... ok
+test compose::tests::scenes_reach_the_picture ... ok
+test compose::tests::tracks_carry_the_foreground ... ok
+test compose::tests::wands_and_mattes_cut_out ... ok
+test compose::tests::transforms_turn_about_their_pivot_and_blur_in_motion ... ok
+test dsp::tests::blocks_of_any_size_sound_the_same ... ok
+test dsp::tests::dynamics_hold_their_levels ... ok
+test dsp::tests::a_reverb_dies_away_in_its_time ... ok
+test dsp::tests::filters_change_what_they_should ... ok
+test compose::tests::every_kind_makes_a_picture_or_a_scene ... ok
+test effects::tests::chroma_key_takes_green_and_leaves_skin ... ok
+test effects::tests::corners_go_where_they_are_put ... ok
+test effects::tests::every_effect_runs_on_any_size_and_stays_finite ... ok
+test effects::tests::log_footage_becomes_rec709 ... ok
+test effects::tests::neutral_settings_change_nothing ... ok
+test dsp::tests::latencies_are_what_they_say ... ok
+test dsp::tests::noise_goes_and_tones_stay ... ok
+test flow::tests::points_are_followed_exactly ... ok
+test flow::tests::stabilizing_takes_the_shake_out ... ok
+test flow::tests::a_tracker_finds_shift_turn_and_zoom ... ok
+test flow::tests::the_frame_between_two_lies_between_them ... ok
+test compose::tests::the_graphics_card_builds_the_same_picture ... ok
+test gpu::tests::grades_are_the_same ... ok
+test gpu::tests::pictures_go_there_and_back ... ok
+test grade::tests::a_baked_table_gives_the_same_grade ... ok
+test grade::tests::controls_do_what_they_say ... ok
+test grade::tests::hue_curves_change_only_their_hue ... ok
+test grade::tests::neutral_grades_change_nothing ... ok
+test grade::tests::parallel_nodes_add_up_and_layers_cover ... ok
+test grade::tests::windows_and_qualifiers_limit_the_work ... ok
+test image::tests::blur_keeps_brightness_and_has_the_right_width ... ok
+test image::tests::opacity_and_blend_modes ... ok
+test image::tests::slow_and_fast_paths_agree ... ok
+test image::tests::turns_flips_and_moves ... ok
+test loudness::tests::peaks_between_samples_are_found ... ok
+test gpu::tests::drawing_is_the_same ... ok
+test lut::tests::cubes_come_back_and_interpolate ... ok
+test space::tests::cameras_look_where_they_are_told ... ok
+test space::tests::letters_keep_their_holes ... ok
+test space::tests::light_comes_from_its_side ... ok
+test space::tests::perspective_puts_things_where_they_belong ... ok
+test space::tests::points_are_found_on_the_picture ... ok
+test space::tests::solids_are_closed_and_look_outwards ... ok
+test stretch::tests::reading_faster_keeps_what_fits_and_drops_the_rest ... ok
+test stretch::tests::speed_changes_and_the_pitch_stays ... ok
+test stretch::tests::the_pitch_changes_and_the_speed_stays ... ok
+test text::tests::a_computer_without_fonts_still_writes ... ok
+test text::tests::letters_give_closed_lines ... ok
+test text::tests::motions_come_and_settle ... ok
+test text::tests::outlines_have_an_even_width ... ok
+test transitions::tests::every_kind_starts_and_ends_clean_and_stays_solid ... ok
+test transitions::tests::wipes_run_where_they_say ... ok
+test loudness::tests::the_test_signals_of_the_ebu_read_right ... ok
+test gpu::tests::every_transition_is_the_same ... ok
+test gpu::tests::every_effect_is_the_same ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.07s
+
+     Running tests\pictures.rs (target\debug\build\yc-render/0591147ff78d9c10\out\pictures-0591147ff78d9c10.exe)
+
+running 10 tests
+test compound_and_multicam_clips_show_their_insides ... ok
+test captions_blanking_and_timeline_grade_come_last ... ok
+test deep_colour_survives_a_grade ... ok
+test a_cancelled_or_refused_export_leaves_files_alone ... ok
+test colours_survive_the_export ... ok
+test picture_and_sound_stay_together ... ok
+test sound_mixes_exactly ... ok
+test exported_cuts_speeds_and_reverse_show_the_right_frames ... ok
+test dissolves_titles_and_grades ... ok
+test every_format_makes_a_file_that_opens ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.15s
+
+     Running tests\plugin.rs (target\debug\build\yc-render/b627d3a0cc88c422\out\plugin-b627d3a0cc88c422.exe)
+
+running 1 test
+test a_plug_in_is_found_shown_and_heard has been running for over 60 seconds
+test a_plug_in_is_found_shown_and_heard ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 284.27s
+
+     Running tests\sound.rs (target\debug\build\yc-render/f032d9f1675e5d56\out\sound-f032d9f1675e5d56.exe)
+
+running 7 tests
+test every_way_keeps_its_time ... ok
+test nested_sound_is_the_same_sound ... ok
+test a_ducker_hears_the_other_track ... ok
+test solo_mute_and_sends_follow_the_desk ... ok
+test speed_keeps_the_pitch_unless_it_is_a_tape ... ok
+test exports_reach_the_wanted_loudness ... ok
+test one_go_pieces_and_a_jump_sound_the_same ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+
+   Doc-tests yc_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests yc_media
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests yc_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

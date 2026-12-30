@@ -1,0 +1,71 @@
+/c/ProgramData/Chocolatey/bin/iscc
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.1
+Non-commercial use only
+
+Preprocessing
+   Reading file: C:\Program Files (x86)\Inno Setup 6\ISPPBuiltins.iss
+Parsing [Setup] section, line 3
+Parsing [Setup] section, line 4
+Parsing [Setup] section, line 5
+Parsing [Setup] section, line 6
+Parsing [Setup] section, line 7
+Parsing [Setup] section, line 8
+Parsing [Setup] section, line 9
+Parsing [Setup] section, line 10
+Parsing [Setup] section, line 11
+Parsing [Setup] section, line 12
+Parsing [Setup] section, line 13
+Parsing [Setup] section, line 14
+Parsing [Setup] section, line 15
+Parsing [Setup] section, line 16
+Parsing [Setup] section, line 17
+Parsing [Setup] section, line 18
+Parsing [Setup] section, line 19
+Parsing [Setup] section, line 20
+Parsing [Setup] section, line 21
+Reading file (LicenseFile)
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Default.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Reading file: C:\Program Files (x86)\Inno Setup 6\Default.isl
+   Messages in script file
+Reading [Code] section
+Parsing [Tasks] section, line 27
+Parsing [Icons] section, line 30
+Parsing [Icons] section, line 31
+Parsing [Registry] section, line 34
+Parsing [Registry] section, line 35
+Parsing [Registry] section, line 36
+Parsing [Run] section, line 39
+Parsing [Files] section, line 24
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\FFMPEG-LICENSE.txt
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\FFMPEG-SOURCE.txt
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\ffmpeg.exe
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\ffprobe.exe
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\FONT-LICENSE.txt
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\LICENSE.txt
+   Compressing: D:\a\demo-project-1\demo-project-1\stage\yamaarcut.exe
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+
+Successful compile (42.437 sec). Resulting Setup program filename is:
+D:\a\demo-project-1\demo-project-1\dist\YamAarCut-0.1.0-windows-x86_64-setup.exe
