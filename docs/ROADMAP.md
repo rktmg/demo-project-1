@@ -1,10 +1,10 @@
 # What editors need, and what comes next
 
 Needs were collected in January 2027 from what users ask other editors for:
-[Premiere Pro feature requests](https://community.adobe.com/), the
+the feature requests in Adobe's [Premiere community](https://community.adobe.com/), the
 [Kdenlive ideas page](https://community.kde.org/Kdenlive/Development/Ideas), reports on
 [CapCut moving tools behind a subscription](https://www.androidauthority.com/i-am-ditching-capcut-3545614/) and what
-[Final Cut Pro added in 2026](https://support.apple.com/). Asked for again and again: captions and the removal of
+Final Cut Pro added in 2026. Asked for again and again: captions and the removal of
 silence without a subscription, upright and square films, search for effects, undo where the eyes are, a program that
 does not overwhelm at first, and above all one that is stable.
 
@@ -19,20 +19,32 @@ Size: S is days, M one to three weeks, L more.
 | Professional | Earlier versions | a mistake is often noticed a day later | copies with every save and every ten minutes; the oldest go | none | S | atomic saving |
 | Professional | Fit to fill, ripple overwrite, swap | known from other editors | edits that the core had, now as commands | none | S | `core/edit.rs` |
 | Creative | Film in another shape | one film for several places | a copy of the timeline; pictures fill the new frame | none | S | transform |
-| Audio | Remove pauses | takes hours by hand | loudness per 10 ms, room at the ends, marked first and then cut | none | M | sound cache, ripple edits |
-| Audio | Find the beat | cutting on music | changes in energy, then an even grid; clips snap | none | M | sound cache, markers |
-| Audio | Even loudness | clips recorded at different levels | EBU R128 per clip, one volume change each | none | S | loudness meter |
+| Audio | Remove pauses | takes hours by hand | loudness of every frame, room at the ends, marked first and then cut; what lies over it stays in place | none | M | sound cache, ripple edits |
+| Audio | Find the beat | cutting on music | onsets in the spectrum, the distance they repeat at, and the chain of onsets that fits it; sound that does not repeat is refused | none | M | sound cache, markers |
+| Audio | Even loudness | clips recorded at different levels | EBU R128 per clip, one volume change each, limited by the peaks | none | S | loudness meter |
 | Motion graphics | Handles in the viewer | size and turn only by numbers | drag corners and the top handle | none | S | viewer |
 | Color | Looks for the chosen clip | hidden on the Color page | the same looks in the browser | none | S | gallery |
 | AI-assisted | Captions from speech | typing is slow, services cost money and get the sound | whisper.cpp on this computer, result as a subtitle track | whisper.cpp and a model, by the user | M | subtitles, sound cache |
 | Workflow | Folders, stars, filters, finding missing media | large projects get lost | fields that the project file already had | none | S | media pool |
 | Export | Kinds of export, own ones, several at once | the right settings are guesswork | named settings in one queue | none | S | export queue |
 | Beginners | First steps, hints, names instead of jargon | an empty window helps nobody | an empty place says what belongs there | none | S | `tr()` |
-| Accessibility | Names for all buttons, four looks, interface size | symbols say nothing to a screen reader | names through AccessKit | none | S | egui |
+| Accessibility | Names for the buttons, four looks, interface size | symbols say nothing to a screen reader | names through AccessKit | none | S | egui |
+
+## Checked and mended afterwards
+
+An audit in January 2027 found faults in recovery, swapping, removing pauses, speed for several clips, the beat,
+loudness, texts in other shapes, keyframe buttons, the `.bak` copy and a test. All have tests now; see
+[FEATURES.md](FEATURES.md).
+
+Encoding on the graphics card (NVENC, Quick Sync, AMF, VideoToolbox) was listed here as missing. It was there already:
+*Encoder* in the export settings, shown when a trial with the card succeeds. It has not been tried on a real card.
 
 ## Next, in this order
 
 Nothing of this has a button in the program yet.
+
+First comes what a program for daily work needs: a sound callback without a lock, plug-ins in a process of their own, a
+report after a crash, signed installers for macOS and Windows, and D-Bus libraries without known advisories on Linux.
 
 | Kind | Feature | Problem | How it would work | Needs | Size | Could use |
 |---|---|---|---|---|---|---|
@@ -45,7 +57,8 @@ Nothing of this has a button in the program yet.
 | Audio | Music that gets quieter under speech, in one step | ducking needs a bus and a send | a command that sets up the ducker that exists | none | S | ducker, sends |
 | Color | Matching two clips | two cameras, two colours | levels and balance from the scopes as a grade node | none | M | scopes, grade nodes |
 | AI-assisted | Cut-out of people without a green screen | needs a model for pictures | a mask for each frame as a node | an inference library and a free model | L | compositing masks |
-| Export | Encoding on the graphics card | H.265 is slow on the processor | the encoders FFmpeg has for each system, with a trial first | drivers | M | `render/export.rs` |
 | Accessibility | Whole timeline by keyboard with a screen reader | clips are drawn and have no names yet | one AccessKit node per clip | none | M | egui |
+| Professional | HDR export, 5.1 sound, AAF | delivery to television and other studios | HDR is read but not written; the mixer is stereo | none | L | colour spaces, mixer, `core/exchange/` |
+| Workflow | List of undo steps, match frame, all media into one folder, picture on a second screen | known from other editors | on top of what is there | none | M | `Document`, media pool, viewer |
 
 Not planned: stickers and stock music (they need licences), accounts, cloud storage, and sending films or sound anywhere.

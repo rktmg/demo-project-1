@@ -531,6 +531,54 @@ impl Comp {
         false
     }
 
+    /// Makes texts `k` times as large, for a frame of another shape: a Transform node goes behind
+    /// every Text, and the camera of a scene with text in it sees more. Going back to the first
+    /// shape undoes both; nothing gets larger than it was made.
+    pub fn fit_text(&mut self, k: f64) {
+        const NAME: &str = "Fit Text";
+        let solid = self.nodes.iter().any(|n| n.kind == NodeKind::Text3D);
+        let mut camera = false;
+        for n in self.nodes.iter_mut().filter(|n| solid && n.kind == NodeKind::Camera3D) {
+            camera = true;
+            // How much it was widened already stands in its name.
+            let (name, was) = n.name.split_once(" (fit ").map_or((n.name.clone(), 1.0), |(a, b)| (a.to_string(), b.trim_end_matches(')').parse().unwrap_or(1.0)));
+            let now: f64 = if was * k > 0.999 { 1.0 } else { was * k };
+            let Some(i) = n.index_of("Angle of View") else { continue };
+            let wider = |f: f64| ((2.0 * ((f.to_radians() / 2.0).tan() * was / now).atan().to_degrees() * 1e9).round() / 1e9).clamp(1.0, 170.0);
+            n.values[i].base = wider(n.values[i].base);
+            n.values[i].keys.iter_mut().for_each(|x| x.value = wider(x.value));
+            n.name = if now < 1.0 { format!("{name} (fit {now})") } else { name };
+        }
+        // A scene without a camera of its own gets smaller as a picture.
+        let scene = |n: &CompNode| solid && !camera && n.kind == NodeKind::Render3D;
+        let texts: Vec<Id> = self.nodes.iter().filter(|n| n.kind == NodeKind::Text || scene(n)).map(|n| n.id).collect();
+        for id in texts {
+            let users = self.users(id);
+            let old = users.iter().map(|u| u.0).find(|u| self.node(*u).is_some_and(|n| n.name.starts_with(NAME)));
+            let fit = match old {
+                Some(f) => f,
+                None if k < 0.999 && !users.is_empty() => {
+                    let (x, y) = self.node(id).map_or((0.0, 0.0), |n| (n.x + 60.0, n.y + 60.0));
+                    let f = self.add(NodeKind::Transform, x, y);
+                    for (to, i) in users {
+                        self.node_mut(to).unwrap().inputs[i] = Some(f);
+                    }
+                    let n = self.node_mut(f).unwrap();
+                    (n.name, n.inputs[0]) = (NAME.into(), Some(id));
+                    f
+                }
+                None => continue,
+            };
+            let n = self.node_mut(fit).unwrap();
+            let Some(i) = n.index_of("Size") else { continue };
+            let size = n.values[i].base * k;
+            n.values[i].base = size.min(1.0);
+            if size > 0.999 {
+                self.remove(&[fit]);
+            }
+        }
+    }
+
     /// Copies nodes with the wires among them.
     pub fn duplicate(&mut self, nodes: &[CompNode], dx: f32, dy: f32) -> Vec<Id> {
         let mut map = Vec::new();

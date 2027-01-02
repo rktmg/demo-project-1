@@ -1051,7 +1051,7 @@ fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
             }
         }
         if let Some(tool) = &app.pauses {
-            for (id, cuts) in tool.cuts(t) {
+            for (id, cuts) in tool.found(t, app.linked).0 {
                 if track.clips.iter().any(|c| c.id == id) {
                     for (a, b) in cuts {
                         let cut = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x(b as f64), rect.y_range());
@@ -1587,18 +1587,18 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
             let n = t.tracks(kind).len();
             let (up, down) = if up_is_more { (r_.index + 1 < n, r_.index > 0) } else { (r_.index > 0, r_.index + 1 < n) };
             let step = |up: bool| if up_is_more == up { r_.index + 1 } else { r_.index.wrapping_sub(1) };
-            if ui.add_enabled(up, egui::Button::new("Move Track Up")).clicked() {
+            if ui.add_enabled(up, egui::Button::new(tr("Move Track Up"))).clicked() {
                 app.edit("Move Track", |t| t.swap_tracks(kind, r_.index, step(true)));
                 ui.close();
             }
-            if ui.add_enabled(down, egui::Button::new("Move Track Down")).clicked() {
+            if ui.add_enabled(down, egui::Button::new(tr("Move Track Down"))).clicked() {
                 app.edit("Move Track", |t| t.swap_tracks(kind, r_.index, step(false)));
                 ui.close();
             }
             ui.separator();
             if kind == TrackKind::Audio {
                 let has = track.automation.contains_key(&Auto::Volume);
-                if ui.button(if has { "Remove Volume Automation" } else { "Add Volume Automation" }).clicked() {
+                if ui.button(tr(if has { "Remove Volume Automation" } else { "Add Volume Automation" })).clicked() {
                     let at = app.playhead();
                     app.sound.show_curves = true;
                     app.edit("Volume Automation", |t| {
@@ -1622,7 +1622,7 @@ fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
                 }
                 ui.separator();
             }
-            if ui.add_enabled((n > 1 || titles) && !track.locked, egui::Button::new("Delete Track")).clicked() {
+            if ui.add_enabled((n > 1 || titles) && !track.locked, egui::Button::new(tr("Delete Track"))).clicked() {
                 app.edit("Delete Track", |t| t.delete_track(*r_));
                 ui.close();
             }

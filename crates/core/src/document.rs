@@ -212,9 +212,17 @@ pub fn write_project(p: &Project, path: &Path) -> Result<(), String> {
     f.sync_all().map_err(err)?;
     drop(f);
     if path.exists() {
-        let mut bak = path.as_os_str().to_owned();
-        bak.push(".bak");
-        let _ = std::fs::copy(path, bak);
+        // The copy is made beside the old one as well and takes its place when it is complete.
+        let beside = |end: &str| {
+            let mut p = path.as_os_str().to_owned();
+            p.push(end);
+            std::path::PathBuf::from(p)
+        };
+        let part = beside(".bak-save");
+        let copied = std::fs::copy(path, &part).and_then(|_| std::fs::File::options().write(true).open(&part)?.sync_all());
+        if copied.and_then(|_| std::fs::rename(&part, beside(".bak"))).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
     }
     std::fs::rename(&tmp, path).map_err(err)
 }

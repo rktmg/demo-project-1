@@ -421,7 +421,13 @@ fn random_edits_keep_every_rule() {
                     }
                     16 => t.extract_range(at, at + y),
                     17 => t.delete_gaps().map(|_| ()),
-                    18 => t.swap_with(one, z > 2),
+                    18 if y % 2 == 0 => t.swap_with(one, z > 2, y % 4 == 0),
+                    18 => {
+                        // Stretches of a clip and what is linked to it; the rest has to follow.
+                        let c = t.clip(one).ok_or(EditError::NoSuchClip)?;
+                        let v = vec![(c.start + x.abs() % 9, c.start + x.abs() % 9 + 1 + y % 7), (c.start + 20, c.start + 31)];
+                        t.cut_out(&[(one, v)], z > 1, z != 4).map(|_| ())
+                    }
                     19 => {
                         let r = [(24, 1), (25, 1), (30000, 1001), (60, 1), (24000, 1001)][z as usize];
                         // Not too often: a very high rate makes everything long.
@@ -528,4 +534,128 @@ fn a_wide_film_becomes_an_upright_one() {
     // And back again.
     p.reframe(1920, 1080, true);
     assert!((p.timeline().video[0].clips[0].params.at(ParamId::ZoomX, 0) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn linked_clips_change_places_together() {
+    // The sound of the middle clip is missing, so the neighbours differ on the two tracks.
+    let (mut t, ids) = timeline(&[
+        (V1, clip("a", 0, 100, 0, 300)),
+        (A1, clip("a", 0, 100, 0, 300)),
+        (V1, clip("b", 100, 60, 0, 300)),
+        (V1, clip("c", 160, 50, 0, 300)),
+        (A1, clip("c", 160, 50, 0, 300)),
+    ]);
+    t.link(&[ids[0], ids[1]]).unwrap();
+    t.link(&[ids[3], ids[4]]).unwrap();
+    let first = t.clone();
+    t.swap_with(ids[0], true, true).unwrap();
+    t.check().unwrap();
+    assert_eq!(layout(&t, V1), l(&[("b", 0, 60), ("a", 60, 160), ("c", 160, 210)]));
+    assert_eq!(layout(&t, A1), l(&[("a", 60, 160), ("c", 160, 210)]));
+    t.swap_with(ids[1], false, true).unwrap_err();
+    t.swap_with(ids[0], false, true).unwrap();
+    assert_eq!(t, first);
+    // Both with sound.
+    t.swap_with(ids[2], true, true).unwrap();
+    assert_eq!(layout(&t, V1), l(&[("a", 0, 100), ("c", 100, 150), ("b", 150, 210)]));
+    assert_eq!(layout(&t, A1), l(&[("a", 0, 100), ("c", 100, 150)]));
+    // A sound in the way: nothing moves, and it is told.
+    let (mut t, ids) = timeline(&[(V1, clip("a", 0, 100, 0, 300)), (A1, clip("a", 0, 100, 0, 300)), (V1, clip("b", 100, 60, 0, 300)), (A1, clip("x", 110, 300, 0, 300))]);
+    t.link(&ids[..2]).unwrap();
+    let before = t.clone();
+    assert_eq!(t.swap_with(ids[0], true, true), Err(EditError::InTheWay));
+    assert_eq!(t, before);
+    // Without linked selection only the picture goes.
+    t.swap_with(ids[0], true, false).unwrap();
+    assert_eq!(layout(&t, A1)[0], l(&[("a", 0, 100)])[0]);
+}
+
+#[test]
+fn texts_stay_over_their_words_when_stretches_go() {
+    let text = |name: &str, a: i64, b: i64| {
+        let mut c = clip(name, a, b - a, 0, 0);
+        (c.kind, c.source_duration_us) = (ClipKind::Caption(name.into()), 0);
+        c
+    };
+    let (mut t, ids) = timeline(&[
+        (V1, clip("talk", 0, 300, 0, 300)),
+        (A1, clip("talk", 0, 300, 0, 300)),
+        (V2, text("over", 30, 70)),
+        (V2, text("words", 110, 130)),
+        (V2, text("in a pause", 205, 215)),
+        (V2, text("end", 250, 290)),
+        (A2, clip("music", 0, 290, 0, 290)),
+    ]);
+    t.link(&ids[..2]).unwrap();
+    let cuts = vec![(ids[1], vec![(40, 60), (150, 170), (200, 220), (240, 260)])];
+    let (left, kept) = t.removable(&cuts, true);
+    assert_eq!((left[0].1.as_slice(), kept), ([(40, 60), (150, 170), (240, 260)].as_slice(), 1));
+    assert_eq!(t.cut_out(&cuts, true, true).unwrap(), 60);
+    t.check().unwrap();
+    assert_eq!(layout(&t, V1), l(&[("talk", 0, 40), ("talk", 40, 130), ("talk", 130, 200), ("talk", 200, 240)]));
+    assert_eq!(layout(&t, V1), layout(&t, A1));
+    assert_eq!(layout(&t, V2), l(&[("over", 30, 50), ("words", 90, 110), ("in a pause", 165, 175), ("end", 200, 230)]));
+    assert_eq!(layout(&t, A2), l(&[("music", 0, 290)]));
+}
+
+#[test]
+fn texts_in_node_graphs_fit_another_shape() {
+    let mut p = Project::new("p");
+    let mut c = Clip::new(ClipKind::Composition, "c", 0, 50);
+    let mut g = Comp::for_clip(false);
+    let first = g.last().unwrap();
+    let text = g.add_after(first, NodeKind::Text);
+    g.add_scene(None);
+    let render = g.nodes.iter().find(|n| n.kind == NodeKind::Render3D).unwrap().id;
+    let merge = g.add_after(g.last().unwrap(), NodeKind::Merge);
+    g.connect(render, merge, 1).unwrap();
+    c.comp = Some(std::sync::Arc::new(g.clone()));
+    p.timeline_mut().overwrite(vec![(V1, c)]).unwrap();
+    p.timeline_mut().width = 1920;
+    p.timeline_mut().height = 1080;
+    p.reframe(1080, 1920, true);
+    let now = p.timeline().video[0].clips[0].comp.clone().unwrap();
+    let k = (9.0f64 / 16.0).powi(2);
+    let fit: Vec<_> = now.nodes.iter().filter(|n| n.name.starts_with("Fit Text")).collect();
+    assert_eq!(fit.len(), 1);
+    assert!((fit[0].get("Size", 0) - k).abs() < 1e-9);
+    assert!(now.users(text).iter().all(|u| u.0 == fit[0].id));
+    let view = |c: &Comp| c.nodes.iter().find(|n| n.kind == NodeKind::Camera3D).map(|n| (n.name.clone(), (n.get("Angle of View", 0) / 2.0).to_radians().tan())).unwrap();
+    assert!((view(&now).1 * k - view(&g).1).abs() < 1e-9);
+    // Wider than it ever was: nothing grows.
+    p.reframe(2560, 1080, true);
+    let back = p.timeline().video[0].clips[0].comp.clone().unwrap();
+    assert_eq!((back.nodes.len(), view(&back).0), (g.nodes.len(), view(&g).0));
+    assert!((view(&back).1 - view(&g).1).abs() < 1e-9);
+}
+
+/// Whoever reads the copy of a project while it is saved finds a whole one.
+#[test]
+fn the_copy_of_a_project_is_never_half_written() {
+    let dir = std::env::temp_dir().join(format!("yc-bak-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("film.yacut");
+    let mut p = Project::new("film");
+    for i in 0..3000 {
+        p.add_media(MediaItem::stub(format!("/media/number {i}.mp4").into(), MediaKind::Video));
+    }
+    document::write_project(&p, &f).unwrap();
+    document::write_project(&p, &f).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            (0..40).for_each(|_| document::write_project(&p, &f).unwrap());
+            stop.store(true, std::sync::atomic::Ordering::Release);
+        });
+        while !stop.load(std::sync::atomic::Ordering::Acquire) {
+            // Windows may refuse the moment a file is replaced; what is read has to be whole.
+            if let Ok(t) = std::fs::read(dir.join("film.yacut.bak")) {
+                assert_eq!(t.last(), Some(&b'}'));
+            }
+        }
+    });
+    assert!(Document::load(&dir.join("film.yacut.bak")).is_ok());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
 }

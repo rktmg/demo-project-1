@@ -6,6 +6,7 @@ use crate::audio_out::AudioOut;
 pub use crate::jobs::{Job, Lane};
 use crate::player::{EngineCell, Player};
 use crate::prefs::Prefs;
+use crate::recovery::{Left, Recovery};
 use crate::theme;
 use eframe::egui;
 use std::collections::HashMap;
@@ -288,8 +289,11 @@ pub struct App {
     autosaved: (u64, Instant),
     pub quit_now: bool,
     offline: HashMap<PathBuf, (bool, Instant)>,
-    /// Folder for the recovery file; `None` in tests.
+    /// Folder for the program's own files; `None` in tests.
     pub data_dir: Option<PathBuf>,
+    recovery: Option<Recovery>,
+    /// Work that other sessions left behind and that was not asked about yet.
+    left: Vec<Left>,
 }
 
 enum FileAnswer {
@@ -326,7 +330,11 @@ fn home_videos() -> PathBuf {
 
 impl App {
     pub fn new(ctx: &egui::Context, audio: AudioOut, keep_data: bool) -> Self {
-        let data_dir = keep_data.then(data_dir).flatten();
+        Self::with_data(ctx, audio, keep_data.then(data_dir).flatten())
+    }
+
+    /// With its own files in that folder, or without any.
+    pub fn with_data(ctx: &egui::Context, audio: AudioOut, data_dir: Option<PathBuf>) -> Self {
         let prefs = match &data_dir {
             Some(d) => Prefs::load(&d.join("settings.json")),
             // Tests work the same way on every machine.
@@ -433,14 +441,14 @@ impl App {
             autosaved: (doc.revision(), Instant::now()),
             quit_now: false,
             offline: HashMap::new(),
+            left: data_dir.as_deref().map(crate::recovery::left).unwrap_or_default(),
+            recovery: data_dir.as_deref().map(Recovery::new),
             data_dir,
             doc,
         };
         app.apply_prefs();
-        if let Some(f) = app.recovery_file().filter(|f| f.exists()) {
-            app.dialog = Some(Dialog::Recover(f));
-        }
-        if keep_data && yc_media::ffmpeg_version().is_none() {
+        app.ask_about_left();
+        if app.data_dir.is_some() && yc_media::ffmpeg_version().is_none() {
             app.dialog = Some(Dialog::Message(
                 "FFmpeg is missing".into(),
                 "YamAarCut reads and writes media with FFmpeg. Install the programs ffmpeg and ffprobe \
@@ -612,6 +620,7 @@ impl App {
         let busy = self.player.is_playing() || self.source.as_ref().is_some_and(|s| s.player.is_playing());
         self.thumbs.pause(busy);
         self.previews.pause(busy);
+        self.ask_about_left();
         self.autosave();
         if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_secs(8)) {
             self.status = None;
@@ -643,13 +652,38 @@ impl App {
 
     // ---- files ----
 
-    fn recovery_file(&self) -> Option<PathBuf> {
-        self.data_dir.as_ref().map(|d| d.join("recovery.yacut"))
+    /// Asks about work that was left behind, as long as nothing in this window could get lost.
+    fn ask_about_left(&mut self) {
+        if let (None, false, Some(l)) = (&self.dialog, self.doc.is_modified(), self.left.first()) {
+            self.dialog = Some(Dialog::Recover(l.file.clone()));
+        }
+    }
+
+    /// Takes over work that was left behind. Its file goes only when this window has its own.
+    pub fn recover_left(&mut self, file: &Path) {
+        if !self.recover(file) {
+            // It stays on the disk; another start asks again.
+            return self.left.retain(|l| l.file != file);
+        }
+        let safe = self.recovery.as_ref().is_some_and(|r| r.keep_now(self.doc.project()));
+        for l in std::mem::take(&mut self.left) {
+            if l.file == file && safe {
+                l.done();
+            } else if l.file != file {
+                self.say("Recovered. There is more unsaved work; the next window asks about it.");
+            }
+        }
+    }
+
+    pub fn discard_left(&mut self, file: &Path) {
+        if let Some(i) = self.left.iter().position(|l| l.file == file) {
+            self.left.remove(i).done();
+        }
     }
 
     /// Keeps a copy of unsaved work that a crash cannot take.
     fn autosave(&mut self) {
-        let Some(file) = self.recovery_file() else { return };
+        let Some(recovery) = &self.recovery else { return };
         if self.dialog.as_ref().is_some_and(|d| matches!(d, Dialog::Recover(_))) {
             return;
         }
@@ -664,18 +698,13 @@ impl App {
             self.keep_version();
         }
         if self.doc.is_modified() {
-            let p = self.doc.project().clone();
-            std::thread::spawn(move || {
-                let _ = std::fs::create_dir_all(file.parent().unwrap());
-                let _ = yc_core::document::write_project(&p, &file);
-            });
+            recovery.keep(self.doc.project().clone());
         }
     }
 
     pub fn drop_recovery(&self) {
-        if let Some(f) = self.recovery_file() {
-            let _ = std::fs::remove_file(&f);
-            let _ = std::fs::remove_file(f.with_extension("yacut.bak"));
+        if let Some(r) = &self.recovery {
+            r.forget();
         }
     }
 
@@ -742,15 +771,19 @@ impl App {
         }
     }
 
-    pub fn recover(&mut self, file: &Path) {
+    pub fn recover(&mut self, file: &Path) -> bool {
         match Document::load(file) {
             Ok(mut d) => {
                 d.path = None;
                 d.mark_unsaved();
                 self.set_document(d);
                 self.say("Recovered the unsaved project. Save it to keep it.");
+                true
             }
-            Err(e) => self.dialog = Some(Dialog::Message("The unsaved project is damaged".into(), e)),
+            Err(e) => {
+                self.dialog = Some(Dialog::Message("The unsaved project is damaged".into(), e));
+                false
+            }
         }
     }
 
@@ -1160,13 +1193,22 @@ impl App {
 
     /// Exchanges the chosen clip, and what is linked to it, with its neighbour.
     pub fn swap(&mut self, next: bool) {
-        let ids = self.with_links(&self.selected());
+        let (t, linked) = (self.t(), self.linked);
+        let mut ids = self.selected();
+        // Of clips that belong together the picture leads; of several the one in front goes first.
+        ids.sort_by_key(|i| t.find(*i).map(|(r, k)| (r.kind != TrackKind::Video, t.track(r).unwrap().clips[k].start * if next { -1 } else { 1 })));
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|i| {
+            let new = !seen.contains(i);
+            seen.extend(self.with_links(&[*i]));
+            new
+        });
         let name = if next { "Swap with Next" } else { "Swap with Previous" };
         self.edit(name, |t| {
             if ids.is_empty() {
                 return Err(EditError::NothingSelected);
             }
-            ids.iter().try_for_each(|i| t.swap_with(*i, next))
+            ids.iter().try_for_each(|i| t.swap_with(*i, next, linked))
         });
     }
 

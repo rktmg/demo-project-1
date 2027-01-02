@@ -28,7 +28,7 @@ const READY: [(&str, &str, Format, Quality, u32, f64); 8] = [
     ("YouTube 4K", "MP4 with H.265, large and sharp", Format::H265, Quality::High, 2160, -14.0),
     ("Shorts, Reels, TikTok", "MP4, 1080 wide on upright films", Format::H264, Quality::High, 1080, -14.0),
     ("Small File to Send", "MP4, 720 lines", Format::H264, Quality::Small, 720, -16.0),
-    ("Master Copy", "ProRes 422 HQ, for archives and other programs", Format::ProResHq, Quality::High, 0, 0.0),
+    ("Master Copy", "ProRes 422 HQ, for archives", Format::ProResHq, Quality::High, 0, 0.0),
     ("Podcast", "MP3, sound only", Format::Mp3, Quality::High, 0, -16.0),
     ("Sound as WAV", "Without loss", Format::Wav, Quality::High, 0, 0.0),
     ("Animated GIF", "Without sound, 480 lines", Format::Gif, Quality::Medium, 480, 0.0),

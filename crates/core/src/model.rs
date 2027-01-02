@@ -1405,6 +1405,17 @@ impl Project {
         for track in &mut t.video {
             for c in &mut track.clips {
                 let c = Arc::make_mut(c);
+                // How much of the clip's picture the frame shows, across and down.
+                let shown = |c: &Clip, f: (f64, f64)| match &c.kind {
+                    ClipKind::Composition => (f.0 / f.1, 1.0),
+                    _ => {
+                        let m = c.media_id().and_then(|m| sizes.get(&m).copied()).unwrap_or(old);
+                        let k = (f.0 / m.0).min(f.1 / m.1);
+                        let z = |p| c.params.at(p, 0).abs().max(1e-6);
+                        ((f.0 / (m.0 * k * z(ParamId::ZoomX))).min(1.0), (f.1 / (m.1 * k * z(ParamId::ZoomY))).min(1.0))
+                    }
+                };
+                let before = shown(c, old);
                 match &mut c.kind {
                     ClipKind::Title(x) => x.size *= sx.min(sy).min(1.0) as f32,
                     ClipKind::Media { .. } | ClipKind::Nested { .. } => {
@@ -1420,6 +1431,12 @@ impl Project {
                         times(c, ParamId::PosY, sy);
                     }
                     _ => {}
+                }
+                let after = shown(c, new);
+                if let Some(comp) = &mut c.comp {
+                    let (x, y) = (after.0 / before.0, after.1 / before.1);
+                    let k = if x.min(y) < 0.999 { x.min(y) } else { x.max(y) };
+                    Arc::make_mut(comp).fit_text(k);
                 }
             }
         }

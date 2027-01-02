@@ -855,7 +855,7 @@ Portuguese	पोर्चुगिज
 Press , and . to move the cut by a frame	कट एक फ्रेम सार्न , र . थिच्नुहोस्
 Press Delete to close the gap	खाली ठाउँ बन्द गर्न Delete थिच्नुहोस्
 Press the plus on a clip, or drag it to the timeline	क्लिपको + थिच्नुहोस् वा टाइमलाइनमा तान्नुहोस्
-ProRes 422 HQ, for archives and other programs	ProRes 422 HQ, सङ्ग्रह र अरू प्रोग्रामका लागि
+ProRes 422 HQ, for archives	ProRes 422 HQ, सङ्ग्रहका लागि
 Program	प्रोग्राम
 Put All Panels Back	सबै प्यानल पहिलेजस्तै राख्नुहोस्
 Put it at the nearest cut	नजिकको कटमा राख्नुहोस्
@@ -961,3 +961,61 @@ The program whisper-cli	whisper-cli प्रोग्राम
 Track Heights	ट्र्याकको उचाइ
 Viewer resolution	भ्युअरको गुणस्तर
 Find a command	आदेश खोज्नुहोस्
+A timeline keeps at least one track of each kind	टाइमलाइनमा हरेक प्रकारको कम्तीमा एउटा ट्र्याक रहनुपर्छ
+Add Volume Automation	आवाज अटोमेसन थप्नुहोस्
+Another clip is in the way	बीचमा अर्को क्लिप छ
+Another timeline is open now; the captions were not added	अहिले अर्कै टाइमलाइन खुला छ; क्याप्सन थपिएन
+Choose a name that ends in .otio, .fcpxml or .edl	.otio, .fcpxml वा .edl मा सकिने नाम छान्नुहोस्
+Choose a speech model first	पहिले बोली मोडेल छान्नुहोस्
+Choose a track to record on	रेकर्ड गर्ने ट्र्याक छान्नुहोस्
+Copy a clip, then select the clips that should look like it	एउटा क्लिप कपी गर्नुहोस्, अनि त्यस्तै बनाउने क्लिप छान्नुहोस्
+Delete Track	ट्र्याक मेटाउनुहोस्
+Double-click a clip in the Media Pool first	पहिले मिडियाको एउटा क्लिपमा दुई क्लिक गर्नुहोस्
+Finish the current drag first	पहिले अहिलेको तान्ने काम सक्नुहोस्
+Give the file a name first	पहिले फाइलको नाम दिनुहोस्
+Move Track Down	ट्र्याक तल सार्नुहोस्
+Move Track Up	ट्र्याक माथि सार्नुहोस्
+Move the playhead over the clip first; a keyframe is set where it stands.	पहिले प्लेहेड क्लिपमाथि सार्नुहोस्; किफ्रेम त्यहीँ राखिन्छ।
+No cuts found	कुनै कट भेटिएन
+No media are missing	कुनै मिडिया हराएको छैन
+No target track is available	राख्ने ट्र्याक छैन
+Not enough media beyond the cut (insufficient handles)	कटभन्दा पर पर्याप्त मिडिया छैन
+Recovered the unsaved project. Save it to keep it.	सुरक्षित नगरिएको परियोजना फर्काइयो। राख्न सुरक्षित गर्नुहोस्।
+Recovered. There is more unsaved work; the next window asks about it.	फर्काइयो। सुरक्षित नगरिएको अरू काम पनि छ; अर्को विन्डोले सोध्नेछ।
+Remove Volume Automation	आवाज अटोमेसन हटाउनुहोस्
+Select a clip first	पहिले एउटा क्लिप छान्नुहोस्
+Select a clip with music first	पहिले संगीत भएको क्लिप छान्नुहोस्
+Select a clip with sound first	पहिले आवाज भएको क्लिप छान्नुहोस्
+Select a compound clip first	पहिले कम्पाउन्ड क्लिप छान्नुहोस्
+Select a video clip first	पहिले भिडियो क्लिप छान्नुहोस्
+Select a video clip under the playhead first	पहिले प्लेहेडमुनिको भिडियो क्लिप छान्नुहोस्
+Select an edit point first	पहिले एउटा कट छान्नुहोस्
+Select clips of two or more recordings with sound	आवाज भएका दुई वा बढी रेकर्डिङका क्लिप छान्नुहोस्
+Select clips with sound first	पहिले आवाज भएका क्लिप छान्नुहोस्
+Select the clips first	पहिले क्लिप छान्नुहोस्
+Select two clips that touch, or the cut between them	जोडिएका दुई क्लिप वा तिनको बीचको कट छान्नुहोस्
+Select two or more recordings in the Media Pool first	पहिले मिडियामा दुई वा बढी रेकर्डिङ छान्नुहोस्
+Set an in and an out point first	पहिले सुरु र अन्त्य चिन्ह लगाउनुहोस्
+The clip no longer exists	क्लिप अब छैन
+The clips do not continue the same source	क्लिपहरू एउटै स्रोतको निरन्तरता होइनन्
+The clips do not touch	क्लिपहरू जोडिएका छैनन्
+The recording was too short	रेकर्डिङ धेरै छोटो भयो
+The speech program was not found	बोली प्रोग्राम भेटिएन
+The timeline is empty	टाइमलाइन खाली छ
+The track is locked	ट्र्याकमा ताला छ
+The value is out of range	मान सीमाभन्दा बाहिर छ
+There are no subtitles in this file	यो फाइलमा उपशीर्षक छैन
+There are no subtitles on this track	यो ट्र्याकमा उपशीर्षक छैन
+There is no caption under the playhead	प्लेहेडमुनि क्याप्सन छैन
+There is no clip to split under the playhead	प्लेहेडमुनि काट्ने क्लिप छैन
+There is no clip to trim under the playhead	प्लेहेडमुनि छाँट्ने क्लिप छैन
+There is no cut to put a transition on	ट्रान्जिसन राख्ने कट छैन
+There is no gap here	यहाँ खाली ठाउँ छैन
+There is no multicam clip under the playhead	प्लेहेडमुनि मल्टिक्याम क्लिप छैन
+There is no pause to cut out	काट्ने मौनता छैन
+This effect needs a clip with sound	यो इफेक्टलाई आवाज भएको क्लिप चाहिन्छ
+This effect needs a video clip	यो इफेक्टलाई भिडियो क्लिप चाहिन्छ
+This grade changes nothing	यो रङले केही बदल्दैन
+This is the earlier version. Save to keep it, or open the project again to go back.	यो अघिल्लो संस्करण हो। राख्न सुरक्षित गर्नुहोस्, फर्कन परियोजना फेरि खोल्नुहोस्।
+This media is used in a timeline. Delete its clips first.	यो मिडिया टाइमलाइनमा प्रयोग भएको छ। पहिले यसका क्लिप मेटाउनुहोस्।
+stay, because a title or sound lies in them	बाँकी रहन्छन्, किनकि तिनमा शीर्षक वा आवाज छ

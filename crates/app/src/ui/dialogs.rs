@@ -84,11 +84,11 @@ pub fn show(app: &mut App, ctx: &Context) {
                 ui.label(tr("The last session did not end normally. A copy of its unsaved project was kept."));
                 buttons(ui, |ui| {
                     if main_button(ui, tr("Recover")) || enter {
-                        app.recover(file);
+                        app.recover_left(file);
                         keep = false;
                     }
                     if ui.button(tr("Discard")).clicked() {
-                        app.drop_recovery();
+                        app.discard_left(file);
                         keep = false;
                     }
                 });
@@ -539,7 +539,7 @@ fn speech(app: &mut App, ui: &mut Ui, track: &mut Option<usize>, translate: &mut
 /// The open tool for pauses, beside the timeline, where its finds are marked.
 pub fn pauses(app: &mut App, ctx: &Context) {
     let Some(mut tool) = app.pauses.take() else { return };
-    let cuts = tool.cuts(app.t());
+    let (cuts, kept) = tool.found(app.t(), app.linked);
     if cuts.is_empty() {
         return app.complain("The clip was changed. Look for pauses again");
     }
@@ -552,6 +552,9 @@ pub fn pauses(app: &mut App, ctx: &Context) {
         let text = if n == 0 { tr("No pause is that quiet and that long").to_string() } else { format!("{n} {}, {gone:.1} {}", tr("pauses"), tr("seconds")) };
         ui.label(RichText::new(text).font(heavy(13.0)).color(if n == 0 { th().dim } else { th().bright }));
         ui.label(RichText::new(tr("They are marked red in the timeline.")).color(th().dim).small());
+        if kept > 0 {
+            ui.label(RichText::new(format!("{kept} {}", tr("stay, because a title or sound lies in them"))).color(th().dim).small());
+        }
         ui.add_space(6.0);
         egui::Grid::new("pauses").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.spacing_mut().slider_width = 150.0;

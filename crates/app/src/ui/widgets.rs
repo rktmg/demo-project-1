@@ -517,7 +517,18 @@ pub fn sized_icon(ui: &mut Ui, icon: Icon, on: bool, tip: &str, side: f32) -> Re
 pub fn fit_text(p: &egui::Painter, text: &str, font: FontId, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
-    p.layout_job(job)
+    let g = p.layout_job(job);
+    #[cfg(test)]
+    if g.elided {
+        CUT.with_borrow_mut(|c| c.insert(text.to_string()));
+    }
+    g
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Texts that did not fit, for a test that looks for them.
+    pub static CUT: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
 /// The bar over a panel: its name and, at the right, what belongs to the whole panel.
@@ -661,11 +672,15 @@ pub fn tab(ui: &mut Ui, text: &str, on: bool) -> Response {
     resp
 }
 
+pub const KEY_BESIDE: &str = "Move the playhead over the clip first; a keyframe is set where it stands.";
+
 /// What a parameter row did.
 #[derive(Default)]
 pub struct RowAction {
     pub value: Option<f64>,
     pub toggle_key: bool,
+    /// A keyframe was asked for with the playhead beside the clip.
+    pub beside: bool,
     pub reset: bool,
     pub go: Option<i64>,
     pub interp: Option<Interp>,
@@ -792,9 +807,10 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
         } else {
             ui.painter().add(Shape::closed_line(d, Stroke::new(1.2, color)));
         }
-        let resp = resp.on_hover_text(tr("Add or remove a keyframe at the playhead. Right-click for the kind of movement."));
-        if resp.clicked() && row.frame.is_some() {
-            out.toggle_key = true;
+        let resp = resp.on_hover_text(tr(if row.frame.is_some() { "Add or remove a keyframe at the playhead. Right-click for the kind of movement." } else { KEY_BESIDE }));
+        if resp.clicked() {
+            out.toggle_key = row.frame.is_some();
+            out.beside = row.frame.is_none();
         }
         if let Some(k) = here {
             resp.context_menu(|ui| {
@@ -826,8 +842,11 @@ pub fn param_row(ui: &mut Ui, row: &Row, a: &Anim) -> RowAction {
 /// The name at the start of a row, always as wide, so the values line up.
 pub fn name(ui: &mut Ui, text: &str) {
     let text = tr(text);
-    let (r, _) = ui.allocate_exact_size(vec2(88.0, ui.spacing().interact_size.y.max(size::ROW)), Sense::hover());
+    let (r, resp) = ui.allocate_exact_size(vec2(88.0, ui.spacing().interact_size.y.max(size::ROW)), Sense::hover());
     let g = fit_text(ui.painter(), text, FontId::proportional(12.0), th().dim, r.width());
+    if g.elided {
+        resp.on_hover_text(text);
+    }
     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, th().dim);
 }
 

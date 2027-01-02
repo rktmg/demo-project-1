@@ -484,7 +484,7 @@ pub fn overlay(app: &mut App, ui: &mut Ui, r: Rect) -> bool {
                     });
                 }
                 // A corner sizes both, keeping the form.
-                let corner = if w.shape == WindowShape::Ellipse { (0.7071, 0.7071) } else { (1.0, 1.0) };
+                let corner = if w.shape == WindowShape::Ellipse { (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2) } else { (1.0, 1.0) };
                 handle(ui, app, 5, map.to(place.to(corner)), false, CursorIcon::ResizeNwSe, &|w, q, free| {
                     let now = Place::new(w, local, aspect);
                     let k = now.from(q);

@@ -22,6 +22,7 @@ pub enum EditError {
     NoGap,
     BadValue,
     Busy,
+    InTheWay,
 }
 
 impl fmt::Display for EditError {
@@ -38,6 +39,7 @@ impl fmt::Display for EditError {
             EditError::NoRange => "Set an in and an out point first",
             EditError::NoGap => "There is no gap here",
             EditError::BadValue => "The value is out of range",
+            EditError::InTheWay => "Another clip is in the way",
             EditError::Busy => "Finish the current drag first",
         })
     }
@@ -64,10 +66,27 @@ pub enum SourceEdit {
     RippleOverwrite,
 }
 
+/// Stretches to cut out, for each clip, in frames of the timeline.
+pub type Cuts = Vec<(Id, Vec<(i64, i64)>)>;
+
 /// Copied clips with their tracks; starts are relative to the earliest one.
 #[derive(Clone, Debug, Default)]
 pub struct Clipboard {
     pub clips: Vec<(TrackKind, usize, Clip)>,
+}
+
+/// Ranges in order, those that touch as one.
+fn merged(ranges: impl IntoIterator<Item = (i64, i64)>) -> Vec<(i64, i64)> {
+    let mut v: Vec<(i64, i64)> = ranges.into_iter().filter(|r| r.0 < r.1).collect();
+    v.sort_unstable();
+    v.dedup_by(|b, a| {
+        let touch = b.0 <= a.1;
+        if touch {
+            a.1 = a.1.max(b.1);
+        }
+        touch
+    });
+    v
 }
 
 fn min_handle(a: i64, b: i64) -> i64 {
@@ -600,30 +619,52 @@ impl Timeline {
         Ok(())
     }
 
+    /// The cuts that can be closed without taking away a clip that is not being cut: a title or a
+    /// sound that lies wholly in a cut keeps it. Returns the others, and how many were kept.
+    pub fn removable(&self, cuts: &[(Id, Vec<(i64, i64)>)], linked: bool) -> (Cuts, usize) {
+        let group = |id: Id| if linked { self.with_linked(&[id]) } else { vec![id] };
+        let own: std::collections::HashSet<Id> = cuts.iter().flat_map(|c| group(c.0)).collect();
+        let cuts: Cuts = cuts
+            .iter()
+            .filter_map(|(id, v)| {
+                let c = self.clip(*id)?;
+                Some((*id, v.iter().map(|(a, b)| (*a.max(&c.start), *b.min(&c.end()))).filter(|r| r.0 < r.1).collect()))
+            })
+            .collect();
+        let follows = |t: &Track| !t.locked && (t.sync_lock || t.clips.iter().any(|c| own.contains(&c.id)));
+        let hit: Vec<(i64, i64)> = merged(cuts.iter().flat_map(|c| c.1.iter().copied()))
+            .into_iter()
+            .filter(|(a, b)| self.all_tracks().filter(|t| follows(t)).flat_map(|t| &t.clips).any(|c| c.start >= *a && c.end() <= *b && !own.contains(&c.id)))
+            .collect();
+        let inside = |r: &(i64, i64)| hit.iter().any(|h| h.0 <= r.0 && r.1 <= h.1);
+        let kept = cuts.iter().flat_map(|c| &c.1).filter(|r| inside(r)).count();
+        (cuts.into_iter().map(|(id, v)| (id, v.into_iter().filter(|r| !inside(r)).collect())).collect(), kept)
+    }
+
     /// Takes stretches out of clips: every stretch is cut free, together with what is linked to
-    /// the clip when `linked`, and deleted. Later clips move up when `ripple`. Returns how many
-    /// frames went.
+    /// the clip when `linked`, and deleted. When `ripple`, the gaps close and everything else
+    /// stays over the moment it was laid over. Returns how many frames went.
     pub fn cut_out(&mut self, cuts: &[(Id, Vec<(i64, i64)>)], linked: bool, ripple: bool) -> EditResult<i64> {
-        let (mut gone, mut frames) = (Vec::new(), 0);
-        for (id, ranges) in cuts {
-            let group = if linked { self.with_linked(&[*id]) } else { vec![*id] };
-            let mut ranges = ranges.clone();
-            ranges.sort_unstable();
-            // From the back, so what is left of the clip keeps its number.
-            for (a, b) in ranges.into_iter().rev() {
-                let c = self.clip(*id).ok_or(EditError::NoSuchClip)?;
-                let (start, end) = (c.start, c.end());
-                let (a, b) = (a.max(start), b.min(end));
-                if a >= b {
-                    continue;
+        let cuts = if ripple { self.removable(cuts, linked).0 } else { cuts.to_vec() };
+        let (mut gone, mut done, mut tracks) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, ranges) in &cuts {
+            let mut pieces = if linked { self.with_linked(&[*id]) } else { vec![*id] };
+            let c = self.clip(*id).ok_or(EditError::NoSuchClip)?;
+            let (start, end) = (c.start, c.end());
+            for (a, b) in ranges.iter().map(|(a, b)| (*a.max(&start), *b.min(&end))).filter(|r| r.0 < r.1) {
+                for at in [a, b] {
+                    let new = self.split(&pieces, at)?;
+                    pieces.extend(new);
                 }
-                frames += b - a;
-                self.split(&group, b)?;
-                if a == start {
-                    gone.extend(&group);
-                    break;
+                done.push((a, b));
+            }
+            for p in pieces {
+                let (r, i) = self.locate(p)?;
+                let c = &self.track(r).unwrap().clips[i];
+                if done.iter().any(|d| d.0 <= c.start && c.end() <= d.1) {
+                    gone.push(p);
+                    tracks.push(r);
                 }
-                gone.extend(self.split(&group, a)?);
             }
         }
         if gone.is_empty() {
@@ -631,8 +672,37 @@ impl Timeline {
         }
         gone.sort_unstable();
         gone.dedup();
-        if ripple { self.ripple_delete(&gone)? } else { self.delete(&gone)? }
-        Ok(frames)
+        self.take(&gone)?;
+        let done = merged(done);
+        if ripple {
+            self.close_ranges(&done, &tracks);
+        }
+        self.tidy();
+        Ok(done.iter().map(|r| r.1 - r.0).sum())
+    }
+
+    /// Closes ranges on `tracks` and on every sync-locked track. A clip that lies over a range
+    /// stays over the moment it began at. Texts and pictures end where they ended; media keep
+    /// their length unless the next clip comes nearer.
+    fn close_ranges(&mut self, ranges: &[(i64, i64)], tracks: &[TrackRef]) {
+        let map = |f: i64| f - ranges.iter().map(|(a, b)| (f.min(*b) - a).max(0)).sum::<i64>();
+        let fps = self.fps;
+        for r in self.track_refs() {
+            let t = self.track_mut(r).unwrap();
+            if t.locked || !(t.sync_lock || tracks.contains(&r)) {
+                continue;
+            }
+            let starts: Vec<i64> = t.clips.iter().map(|c| map(c.start)).chain([i64::MAX]).collect();
+            for (i, c) in t.clips.iter_mut().enumerate() {
+                let (start, end) = (starts[i], map(c.end()));
+                let length = if c.source_duration_us == 0 { end - start } else { c.duration }.min(starts[i + 1].saturating_sub(start)).max(1);
+                if (start, length) != (c.start, c.duration) {
+                    let c = Arc::make_mut(c);
+                    c.start = start;
+                    c.trim_tail(length - c.duration, fps);
+                }
+            }
+        }
     }
 
     /// Removes every gap the auto-select tracks have in common.
@@ -985,20 +1055,39 @@ impl Timeline {
     }
 
     /// Changes places with the neighbour on the same track; the gap between them stays.
-    pub fn swap_with(&mut self, id: Id, next: bool) -> EditResult {
+    pub fn swap_with(&mut self, id: Id, next: bool, linked: bool) -> EditResult {
         let (r, i) = self.locate(id)?;
-        let clips = &mut self.track_mut(r).unwrap().clips;
+        let clips = &self.track(r).unwrap().clips;
         let j = if next { i + 1 } else { i.wrapping_sub(1) };
         if j >= clips.len() {
             return Err(EditError::NotAdjacent);
         }
-        let (a, b) = (i.min(j), i.max(j));
-        let gap = clips[b].start - clips[a].end();
-        let (start, len_b) = (clips[a].start, clips[b].duration);
-        Arc::make_mut(&mut clips[b]).start = start;
-        Arc::make_mut(&mut clips[a]).start = start + len_b + gap;
-        clips.swap(a, b);
-        self.tidy();
+        let (a, b) = (&clips[i.min(j)], &clips[i.max(j)]);
+        // The gap between them stays as it is.
+        let (right, left) = (b.end() - a.end(), a.start - b.start);
+        let (a, b) = (a.id, b.id);
+        let group = |x: Id| if linked { self.with_linked(&[x]) } else { vec![x] };
+        let (mut first, mut second) = (group(a), group(b));
+        if first.contains(&b) {
+            // Both belong to one group; only the two change places.
+            (first, second) = (vec![a], vec![b]);
+        }
+        let mut new = self.clone();
+        for (ids, by) in [(first, right), (second, left)] {
+            for id in ids {
+                let (r, i) = self.locate(id)?;
+                let c = new.track_mut(r).unwrap().clips.iter_mut().find(|c| c.id == self.track(r).unwrap().clips[i].id).unwrap();
+                Arc::make_mut(c).start += by;
+            }
+        }
+        for t in new.video.iter_mut().chain(&mut new.audio).chain(&mut new.subtitle) {
+            t.clips.sort_by_key(|c| c.start);
+            if t.clips.first().is_some_and(|c| c.start < 0) || t.clips.windows(2).any(|w| w[0].end() > w[1].start) {
+                return Err(EditError::InTheWay);
+            }
+        }
+        new.tidy();
+        *self = new;
         Ok(())
     }
 

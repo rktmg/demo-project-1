@@ -111,13 +111,12 @@ pub fn transcribe(wav: &Path, s: &Speech, cancel: &AtomicBool, mut progress: imp
         }
     });
     let mut said = Vec::new();
+    let mut hear = |l: String| match l.split("progress =").nth(1).and_then(|p| p.trim().trim_end_matches('%').trim().parse::<f32>().ok()) {
+        Some(p) => progress(p / 100.0),
+        None => said.push(l),
+    };
     let status = loop {
-        while let Ok(l) = rx.try_recv() {
-            match l.split("progress =").nth(1).and_then(|p| p.trim().trim_end_matches('%').trim().parse::<f32>().ok()) {
-                Some(p) => progress(p / 100.0),
-                None => said.push(l),
-            }
-        }
+        rx.try_iter().for_each(&mut hear);
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
@@ -128,7 +127,8 @@ pub fn transcribe(wav: &Path, s: &Speech, cancel: &AtomicBool, mut progress: imp
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    said.extend(rx.iter());
+    // A quick program is done before its last words were read.
+    rx.iter().for_each(&mut hear);
     let srt = out.with_extension("srt");
     let text = std::fs::read_to_string(&srt);
     let _ = std::fs::remove_file(&srt);
@@ -178,9 +178,13 @@ mod tests {
             echo 'whisper_print_progress_callback: progress =  40%' >&2\n\
             printf '1\\n00:00:00,000 --> 00:00:00,500\\n Hello there.\\n\\n2\\n00:00:00,500 --> 00:00:00,900\\n [Music]\\n\\n' > \"$o.srt\"\n";
         let mut s = Speech { program: program(&dir, fake), model: dir.join("m.bin"), language: "auto".into(), translate: false, letters: 42 };
-        let mut seen = 0.0;
-        let cues = transcribe(&wav, &s, &AtomicBool::new(false), |p| seen = p).unwrap();
-        assert_eq!((cues.len(), seen), (2, 0.4));
+        // Again and again, because a program may end before its words were read.
+        let mut cues = Vec::new();
+        for _ in 0..20 {
+            let mut seen = 0.0;
+            cues = transcribe(&wav, &s, &AtomicBool::new(false), |p| seen = p).unwrap();
+            assert_eq!((cues.len(), seen), (2, 0.4));
+        }
         let cues = only_speech(cues);
         assert_eq!(cues, [Cue { start_us: 0, end_us: 500_000, text: "Hello there.".into() }]);
         // What goes wrong is told.

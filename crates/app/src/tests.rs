@@ -993,7 +993,7 @@ fn pauses_are_found_and_cut_out() {
     u.app().run("remove-pauses");
     u.wait("the pauses", |a| a.pauses.is_some());
     let t = u.app().t().clone();
-    let cuts = u.app().pauses.as_ref().unwrap().cuts(&t);
+    let cuts = u.app().pauses.as_ref().unwrap().found(&t, true).0;
     // 24 frames a second; three frames are left standing beside the words.
     assert_eq!(cuts[0].1, [(27, 45), (75, 93), (123, 144)]);
     u.steps(3);
@@ -1223,4 +1223,239 @@ fn clips_are_swapped_fitted_and_overwritten() {
     let whole = u.app().t().fps.us_to_frames_round(n);
     u.app().run("ripple-overwrite");
     assert_eq!(u.layout(V1), [(0, 100), (100, 100 + whole), (100 + whole, 150 + whole)]);
+}
+
+// ---- faults that were found once ------------------------------------------------------------
+
+impl Ui {
+    /// A window with files of its own in a folder.
+    fn with_files(d: &std::path::Path) -> Self {
+        let d = d.to_path_buf();
+        let h = Harness::builder().with_size(vec2(1400.0, 860.0)).allow_missing_glyphs().build_ui_state(
+            move |ui, app: &mut Option<App>| {
+                let app = app.get_or_insert_with(|| {
+                    let mut a = App::with_data(ui.ctx(), AudioOut::silent(), Some(d.clone()));
+                    a.prefs.autosave_seconds = 0;
+                    a
+                });
+                crate::ui::show(app, ui);
+            },
+            None,
+        );
+        let mut u = Self { h };
+        u.steps(3);
+        u
+    }
+
+    fn marker(&mut self, f: i64) {
+        self.app().edit("Marker", |t| {
+            t.toggle_marker(f, [255, 0, 0]);
+            Ok(())
+        });
+    }
+
+    fn markers(&mut self) -> Vec<i64> {
+        self.app().t().markers.iter().map(|m| m.frame).collect()
+    }
+
+    fn told(&mut self) -> String {
+        self.app().status.as_ref().map(|s| s.0.clone()).unwrap_or_default()
+    }
+
+    fn idle(&mut self) {
+        self.wait("the jobs", |a| a.jobs.iter().all(|j| !j.is_running()));
+        self.steps(2);
+    }
+}
+
+/// A crash, then a start with a project: the work that was left is still there to be taken.
+#[test]
+fn work_survives_a_crash_and_a_start_with_a_project() {
+    let d = dir().join(format!("crash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let kept = |d: &PathBuf| std::fs::read_dir(d.join("recovery")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == PROJECT_EXT)).count();
+    let film = d.join("film.yacut");
+    Document::new(Project::new("film")).save(&film).unwrap();
+    let mut a = Ui::with_files(&d);
+    a.marker(11);
+    // The setting has a lower limit of five seconds.
+    std::thread::sleep(Duration::from_millis(5200));
+    a.wait("the copy", |_| kept(&d) == 1);
+
+    // A second window works beside the first and is closed: the first one's copy stays.
+    let mut b = Ui::with_files(&d);
+    assert_eq!(b.app().dialog, None);
+    b.app().open(&film);
+    b.marker(5);
+    b.app().save(None);
+    b.app().drop_recovery();
+    drop(b);
+    assert_eq!(kept(&d), 1);
+
+    // The first one is gone without a word.
+    drop(a);
+    let mut c = Ui::with_files(&d);
+    assert!(matches!(c.app().dialog, Some(Dialog::Recover(_))));
+    c.app().open(&film);
+    c.steps(3);
+    assert_eq!((c.markers(), kept(&d)), (vec![5], 1));
+    c.h.get_by_label("Recover").click();
+    c.steps(3);
+    assert_eq!(c.markers(), [11]);
+    assert!(c.app().doc.is_modified());
+    // Now it is this window's own work, and safe again.
+    assert_eq!(kept(&d), 1);
+    drop(c);
+    let mut e = Ui::with_files(&d);
+    assert!(matches!(e.app().dialog, Some(Dialog::Recover(_))));
+    e.h.get_by_label("Discard").click();
+    e.steps(3);
+    assert_eq!((e.app().dialog.clone(), kept(&d)), (None, 0));
+    drop(e);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_swap_keeps_sound_under_its_picture() {
+    let mut u = Ui::edited();
+    let v: Vec<Id> = u.app().t().video[0].clips.iter().map(|c| c.id).collect();
+    let (second, id) = (u.app().t().audio[0].clips[1].id, u.app().doc.project().media[0].id);
+    u.app().edit("Delete", |t| t.delete(&[second]));
+    u.app().place(vec![(id, Some((0, 2_000_000)))], edit::SourceEdit::Append, None);
+    u.app().pick = Pick::Clips(vec![v[0]]);
+    for (command, at) in [("swap-right", 100), ("swap-left", 0)] {
+        u.app().run(command);
+        let t = u.app().t().clone();
+        t.check().unwrap();
+        assert_eq!(t.clip(v[0]).unwrap().start, at);
+        for c in t.video[0].clips.iter().filter(|c| c.link != 0) {
+            let s = t.audio[0].clips.iter().find(|s| s.link == c.link).unwrap();
+            assert_eq!((s.start, s.source_in_us), (c.start, c.source_in_us));
+        }
+    }
+}
+
+#[test]
+fn captions_stay_over_their_words_when_pauses_go() {
+    let f = sound("words", 12.0, |t| tone(t, 300.0, if t % 2.0 < 1.0 { 0.5 } else { 0.0005 }));
+    let mut u = Ui::with_sound(&f);
+    let cue = |a: i64, b: i64| subtitles::Cue { start_us: a * 1000, end_us: b * 1000, text: format!("{a}") };
+    // Over the end of a word and the pause after it, over a word, in a pause, and at the end.
+    u.app().edit("Captions", |t| t.add_captions(&[cue(500, 1800), cue(4200, 4800), cue(7300, 7700), cue(10_200, 10_900)], 0).map(|_| ()));
+    let sound_at = |u: &mut Ui| {
+        let t = u.app().t().clone();
+        t.subtitle[0].clips.iter().map(|k| t.audio[0].clips.iter().find(|c| c.start <= k.start && k.start < c.end()).map(|c| t.fps.us_to_frames_round(c.source_us(k.start - c.start, t.fps)))).collect::<Vec<_>>()
+    };
+    let before = sound_at(&mut u);
+    let a = u.app().t().audio[0].clips[0].id;
+    u.app().pick = Pick::Clips(vec![a]);
+    u.app().run("remove-pauses");
+    u.wait("the pauses", |a| a.pauses.is_some());
+    u.app().remove_pauses();
+    u.app().t().check().unwrap();
+    assert_eq!(u.layout(A1).len(), 5);
+    assert_eq!(sound_at(&mut u), before);
+    assert!(u.told().contains("1 stayed"), "{}", u.told());
+    std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn speed_goes_to_all_chosen_clips() {
+    let mut u = Ui::edited();
+    let v: Vec<Id> = u.app().t().video[0].clips.iter().map(|c| c.id).collect();
+    u.app().pick = Pick::Clips(v.clone());
+    u.app().inspector_tab = 3;
+    u.steps(3);
+    let now = |u: &mut Ui| u.app().t().clips().map(|c| (c.speed, c.reverse)).collect::<Vec<_>>();
+    u.h.get_by_label("2×").click();
+    u.steps(3);
+    assert_eq!(now(&mut u), [(2.0, false); 4]);
+    assert_eq!((u.layout(V1), u.layout(A1)), (vec![(0, 50), (50, 100)], vec![(0, 50), (50, 100)]));
+    u.h.get_by_label("Backwards").click();
+    u.steps(3);
+    assert_eq!(now(&mut u), [(2.0, true); 4]);
+    u.key(Key::Z, Modifiers::COMMAND);
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!((now(&mut u), u.layout(V1)), (vec![(1.0, false); 4], vec![(0, 100), (100, 200)]));
+    // One alone stays one alone.
+    u.app().pick = Pick::Clips(vec![v[0]]);
+    u.steps(3);
+    u.h.get_by_label("0.5×").click();
+    u.steps(3);
+    assert_eq!(u.app().t().clip(v[1]).unwrap().speed, 1.0);
+}
+
+#[test]
+fn a_keyframe_beside_the_clip_is_explained() {
+    let mut u = Ui::edited();
+    let id = u.app().t().video[0].clips[0].id;
+    u.app().pick = Pick::Clips(vec![id]);
+    u.app().go(150);
+    u.steps(3);
+    let before = u.app().doc.project().clone();
+    u.h.get_by_label("Keyframe Rotation").click();
+    u.steps(2);
+    assert!(*before == **u.app().doc.project());
+    assert_eq!(u.told(), crate::ui::widgets::KEY_BESIDE);
+    u.app().go(50);
+    u.steps(2);
+    u.h.get_by_label("Keyframe Rotation").click();
+    u.steps(2);
+    assert!(u.app().t().clip(id).unwrap().params.get(ParamId::Rotation).key_at(50).is_some());
+}
+
+#[test]
+fn high_peaks_are_told_when_loudness_is_evened_out() {
+    let f = sound("peaks", 6.0, |t| tone(t, 997.0, if t % 1.0 < 0.005 { 0.95 } else { 0.005 }));
+    let mut u = Ui::with_sound(&f);
+    u.app().even_loudness(-16.0);
+    u.idle();
+    assert!(u.told().starts_with("1 clip only to -"), "{}", u.told());
+    std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn noise_gets_no_beat_markers() {
+    let f = sound("hiss", 12.0, |t| ((t * 48_000.0 * 12.9898).sin() * 43_758.547).fract() * 0.3);
+    let mut u = Ui::with_sound(&f);
+    u.app().run("find-beats");
+    u.idle();
+    assert!(!u.app().has_beats());
+    assert!(u.told().contains("No steady beat"), "{}", u.told());
+    std::fs::remove_file(f).unwrap();
+}
+
+/// No text of the interface is cut off in a window of the usual size, in neither language.
+#[test]
+fn the_texts_of_the_interface_fit() {
+    use crate::ui::widgets::CUT;
+    let mut u = Ui::edited();
+    let id = u.app().t().video[0].clips[0].id;
+    let mut cut = std::collections::BTreeSet::new();
+    for language in [crate::prefs::Language::English, crate::prefs::Language::Nepali] {
+        u.app().prefs.language = language;
+        u.app().apply_prefs();
+        u.steps(2);
+        CUT.with_borrow_mut(|c| c.clear());
+        for (page, _) in Page::ALL {
+            u.app().page = page;
+            for shelf in crate::prefs::Shelf::ALL {
+                u.app().prefs.layout.shelf = shelf;
+                u.steps(1);
+            }
+            for tab in 0..5 {
+                let ids = u.app().with_links(&[id]);
+                u.app().pick = Pick::Clips(ids);
+                u.app().inspector_tab = tab;
+                u.steps(1);
+            }
+            u.app().pick = Pick::None;
+            u.steps(1);
+        }
+        cut.extend(CUT.with_borrow(|c| c.clone()).into_iter().filter(|t| crate::lang::is_own(t)));
+    }
+    u.app().prefs.language = crate::prefs::Language::English;
+    u.app().apply_prefs();
+    assert!(cut.is_empty(), "{cut:#?}");
 }

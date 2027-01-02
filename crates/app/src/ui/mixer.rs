@@ -99,8 +99,10 @@ fn strip(app: &mut App, ui: &mut Ui, owner: Owner, mut level: [f32; 2]) {
             ui.vertical(|ui| {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 3.0;
-                let (r, resp) = ui.allocate_exact_size(vec2(WIDTH, 18.0), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Strip {name}")));
+                // Only the name of a bus can be changed here.
+                let bus = matches!(owner, Owner::Bus(_));
+                let (r, resp) = ui.allocate_exact_size(vec2(WIDTH, 18.0), if bus { Sense::click() } else { Sense::hover() });
+                resp.widget_info(|| egui::WidgetInfo::labeled(if bus { egui::Role::Button } else { egui::Role::Label }, true, format!("Strip {name}")));
                 ui.painter().rect_filled(r, 3.0, head);
                 let g = fit_text(ui.painter(), &name, egui::FontId::proportional(11.5), th().bright, WIDTH - 10.0);
                 ui.painter().galley(pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, th().bright);

@@ -1,6 +1,6 @@
 # Features and how they are checked
 
-Taken from the source, not from a plan. "Test" names a test that uses the feature; `cargo test --workspace` runs them all.
+Taken from the source and checked by pressing and running things, not from a plan. "Test" names a test that uses the feature; `cargo test --workspace` runs them all.
 
 ## What was there before the new interface, and still is
 
@@ -25,12 +25,14 @@ Taken from the source, not from a plan. "Test" names a test that uses the featur
 | Save, load, old project formats | `core/document.rs` | `projects_survive_saving`, `grades_of_the_first_format_move_into_a_node` |
 | Undo and redo | `core/document.rs` | `undo_redo_and_gestures`, `random_edits_keep_every_rule` |
 | Shortcuts, Vim keys, command search | `commands.rs`, `vim.rs` | `every_shortcut_names_a_command_and_a_key`, `vim_keys_edit_the_timeline` |
-| Proxies, relinking, crash recovery, stabiliser, scene cuts, noise reduction | `app/`, `media/`, `render/` | `deep_colour_and_proxies`, `stabilizing_takes_the_shake_out`, `finds_cuts_and_lines_up_sound`, `noise_goes_and_tones_stay` |
+| Proxies, relinking, stabiliser, scene cuts, noise reduction | `app/`, `media/`, `render/` | `deep_colour_and_proxies`, `folders_stars_and_missing_files`, `stabilizing_takes_the_shake_out`, `finds_cuts_and_lines_up_sound`, `noise_goes_and_tones_stay` |
+| Crash recovery, now with a file for each window | `app/recovery.rs` | `work_survives_a_crash_and_a_start_with_a_project`, `windows_leave_the_work_of_others_alone`, `a_copy_on_its_way_does_not_come_back`, `the_file_of_earlier_versions_is_found` |
+| Copy of the last saved project (`.bak`) | `core/document.rs` | `the_copy_of_a_project_is_never_half_written` |
 
 How the old and the new version were compared:
 
 - All 139 commands of the old version are in the new one under the same id and name; 23 came in addition.
-- All 175 tests of the old version are still there; 24 came in addition. 197 pass, and two are left out as before:
+- All 175 tests of the old version are still there; 43 came in addition. 216 pass, and two are left out as before:
   one needs a sound device, the other writes sample files. Two of the old tests press other things now,
   because the Deliver tab is an Export button and the Media and Cut pages moved into a menu.
 - The demo project, exported without loss by both versions, gives the same picture and the same sound bit for bit.
@@ -43,24 +45,33 @@ How the old and the new version were compared:
 | Browser with previews, search, stars | `previews.rs`, `ui/browser.rs` | `the_browser_shows_every_kind_and_finds_things` |
 | Media folders, sorting, filters, list and grid | `core/model.rs`, `ui/pool.rs` | `folders_stars_and_missing_files` |
 | Finding missing media in a folder, names and lengths compared | `tools.rs` | `folders_stars_and_missing_files` |
-| Removing pauses, marked before they are cut | `media/silence.rs`, `tools.rs` | `pauses_are_found_and_cut_out` |
-| Finding the beat; clips snap to it | `media/beats.rs`, `tools.rs` | `the_beat_becomes_markers_that_things_snap_to` |
-| Evening out the loudness of clips | `tools.rs` | `clips_are_brought_to_the_same_loudness` |
+| Removing pauses, marked before they are cut; titles, captions and sounds on other tracks stay over their words | `media/silence.rs`, `tools.rs`, `core/edit.rs` | `pauses_are_found_and_cut_out`, `captions_stay_over_their_words_when_pauses_go`, `texts_stay_over_their_words_when_stretches_go` |
+| Finding the beat; clips snap to it | `media/beats.rs`, `tools.rs` | `the_beat_becomes_markers_that_things_snap_to`, `slow_and_fast_music_keeps_its_own_tempo`, `noise_and_talk_have_no_beat`, `noise_gets_no_beat_markers` |
+| Evening out the loudness of clips | `tools.rs` | `clips_are_brought_to_the_same_loudness`, `high_peaks_are_told_when_loudness_is_evened_out`, `loudness_is_told_as_it_came_out` |
 | Captions from speech, with whisper.cpp | `media/speech.rs`, `tools.rs` | `captions_are_made_from_speech` (with a stand-in program) |
-| Another shape: 16:9, 9:16, 1:1, 4:5, 21:9 | `core/model.rs` | `a_film_gets_another_shape_on_a_copy` |
+| Another shape: 16:9, 9:16, 1:1, 4:5, 21:9 | `core/model.rs` | `a_film_gets_another_shape_on_a_copy`, `texts_in_node_graphs_fit_another_shape` |
 | Kinds of export, own ones, several at once | `ui/deliver.rs` | `several_kinds_are_exported_together` |
 | Earlier versions of the project | `tools.rs` | `versions_are_kept_and_the_oldest_go` |
 | Scaling and turning in the viewer | `ui/viewer.rs` | `the_picture_is_scaled_and_turned_by_its_handles` |
-| Speed and colour in the inspector | `ui/inspector.rs` | `quick_speed_and_colour_in_the_inspector` |
+| Speed and colour in the inspector | `ui/inspector.rs` | `quick_speed_and_colour_in_the_inspector`, `speed_goes_to_all_chosen_clips`, `a_keyframe_beside_the_clip_is_explained` |
 | Panels that fold, keep their size and go back | `ui/mod.rs` | `panels_fold_keep_their_size_and_go_back` |
-| Ripple overwrite, fit to fill, swapping clips | `commands.rs` | `clips_are_swapped_fitted_and_overwritten` |
+| Ripple overwrite, fit to fill, swapping clips | `commands.rs` | `clips_are_swapped_fitted_and_overwritten`, `linked_clips_change_places_together`, `a_swap_keeps_sound_under_its_picture` |
+| Texts of the interface fit and are translated | `ui/widgets.rs`, `lang.rs` | `the_texts_of_the_interface_fit`, `messages_are_translated` |
 
 ## Limits
 
 - **Captions from speech** need whisper.cpp and one of its model files, which everyone installs for themselves. How
   well the words are heard depends on the model and has not been measured here.
-- **Finding the beat** expects a steady tempo; free rhythm gives few or wrong marks.
-- **Another shape** keeps the middle of each picture. It does not follow faces or movement.
+- **Removing pauses** keeps a pause in which a title, caption or sound lies. Music that runs on keeps its length, so it
+  no longer meets the same words. Markers of the timeline, locked tracks and tracks without sync lock do not move; the
+  message says so when there are such tracks.
+- **Finding the beat** expects a steady tempo between 50 and 200 beats a minute and was measured with music made by the
+  tests, not with recordings. Free rhythm gives no marks, or wrong ones. Whether a slow piece is counted in whole or in
+  half beats is a matter of taste that it can get wrong.
+- **Another shape** keeps the middle of each picture. It does not follow faces or movement. Texts in node graphs get
+  smaller until they fit; other drawn things in a graph are cut at the sides like the picture.
+- **Recovered work** has no file name any more and has to be saved anew. If several windows crashed, each new window asks
+  about one of them.
 - Not tried on a real graphics card, loudspeaker, microphone or touch screen. The window was tested on Linux with a
   software graphics card.
 - Plug-ins are CLAP only, and their own windows are not opened.

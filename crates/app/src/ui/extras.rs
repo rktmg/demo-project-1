@@ -67,7 +67,9 @@ pub fn speed(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>, sound: bool) {
     if clip.media_id().is_none() && clip.nested_id().is_none() {
         return;
     }
-    let ids = app.with_links(&[clip.id]);
+    let chosen = super::inspector::retimable(app);
+    let ids: Vec<Id> = chosen.iter().map(|c| c.id).collect();
+    let pictures: Vec<Id> = ids.iter().copied().filter(|i| app.t().find(*i).is_some_and(|f| f.0.kind == TrackKind::Video)).collect();
     section(ui, "Speed", |ui| {
         ui.horizontal(|ui| {
             name(ui, "Speed");
@@ -85,7 +87,7 @@ pub fn speed(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>, sound: bool) {
                 change(app, "Pitch Follows Speed", &ids, false, |c| c.tape = on);
             }
         } else if let Some(b) = choice(ui, "In Between", clip.between, &Between::ALL, Between::label) {
-            change(app, "Frame Interpolation", &[clip.id], false, |c| c.between = b);
+            change(app, "Frame Interpolation", &pictures, false, |c| c.between = b);
         }
     });
 }

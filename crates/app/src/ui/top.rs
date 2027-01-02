@@ -333,7 +333,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
     } else if let Some((text, bad, _)) = &app.status {
         let c = if *bad { th().danger.lerp_to_gamma(th().bright, 0.35) } else { th().text };
         p.circle_filled(egui::pos2(full.left() + 4.0, full.center().y), 3.0, if *bad { th().danger } else { th().good });
-        let g = fit_text(p, text, small, c, side - 14.0);
+        let g = fit_text(p, tr(text), small, c, side - 14.0);
         p.galley(at(&g, 14.0), g, th().text);
     } else if app.importing > 0 {
         let g = fit_text(p, &format!("Reading {} files…", app.importing), small, th().text, side);

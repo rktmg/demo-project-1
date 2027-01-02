@@ -86,6 +86,9 @@ pub fn number_row(app: &mut App, ui: &mut Ui, salt: impl std::hash::Hash + std::
     if act.toggle_key {
         put(app, "Keyframe", false, &|a, f| a.toggle_key(f));
     }
+    if act.beside {
+        app.complain(KEY_BESIDE);
+    }
     if act.reset {
         put(app, &format!("Reset {label}"), false, &|a, _| *a = Anim::new(b.default));
     }
@@ -172,7 +175,10 @@ pub fn slots(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, params: &'stat
                         });
                     }
                     let moving = make(k).get(clip).is_some_and(|a| a.key_at(local).is_some());
-                    if sized_icon(ui, Icon::Key, moving, "Keyframe", 16.0).clicked() {
+                    let key = sized_icon(ui, Icon::Key, moving, "Keyframe", 16.0).clicked();
+                    if key && !(clip.start..clip.end()).contains(&playhead) {
+                        app.complain(KEY_BESIDE);
+                    } else if key {
                         change(app, "Keyframe", ids, false, |clip| {
                             let f = playhead.clamp(clip.start, clip.end() - 1) - clip.start;
                             (0..3).for_each(|i| make(k + i).modify(clip, |a| a.toggle_key(f)));
@@ -331,25 +337,45 @@ fn film(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// The chosen clips that have a speed, with what is linked to them.
+pub fn retimable(app: &App) -> Vec<Arc<Clip>> {
+    let ids = app.with_links(&app.selected());
+    ids.iter().filter_map(|i| app.t().clip(*i)).filter(|c| c.media_id().is_some() || c.nested_id().is_some()).cloned().collect()
+}
+
+/// Gives every clip its speed and direction, as one step. Clips that belong together change
+/// together, the last ones first, because earlier ones move them.
+fn retime(app: &mut App, name: &str, clips: &[Arc<Clip>], to: impl Fn(&Clip) -> (f64, bool)) {
+    let mut groups: Vec<(i64, Vec<Id>, (f64, bool))> = Vec::new();
+    for c in clips {
+        let ids: Vec<Id> = clips.iter().filter(|x| x.id == c.id || (app.linked && c.link != 0 && x.link == c.link)).map(|x| x.id).collect();
+        if !groups.iter().any(|g| g.1.contains(&c.id)) {
+            groups.push((c.start, ids, to(c)));
+        }
+    }
+    groups.sort_by_key(|g| std::cmp::Reverse(g.0));
+    app.edit(name, |t| groups.iter().try_for_each(|(_, ids, (speed, back))| t.set_speed(ids, *speed, *back, true)));
+}
+
 /// Speed, the curve of it, and how pictures between are made.
 fn speed_tab(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>, sound: Option<&Arc<Clip>>) {
-    let ids = app.with_links(&[clip.id]);
+    let chosen = retimable(app);
+    let ids: Vec<Id> = chosen.iter().map(|c| c.id).collect();
     ui.add_space(6.0);
     ui.label(RichText::new(tr("Quick choices")).color(th().dim).small());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for p in [25.0, 50.0, 75.0, 100.0, 150.0, 200.0, 400.0] {
-            let on = (clip.speed * 100.0 - p).abs() < 0.05;
+            let on = chosen.iter().all(|c| (c.speed * 100.0 - p).abs() < 0.05);
             if ui.add(egui::Button::new(format!("{}×", p / 100.0)).selected(on)).clicked() && !on {
-                let back = clip.reverse;
-                app.edit("Change Speed", |t| t.set_speed(&ids, p / 100.0, back, true));
+                retime(app, "Change Speed", &chosen, |c| (p / 100.0, c.reverse));
             }
         }
     });
     ui.horizontal(|ui| {
         if labelled(ui, Icon::PlayBack, if clip.reverse { "Forwards" } else { "Backwards" }, "Turn the direction around").clicked() {
-            let (s, r) = (clip.speed, !clip.reverse);
-            app.edit("Reverse", |t| t.set_speed(&ids, s, r, true));
+            let back = !clip.reverse;
+            retime(app, "Reverse", &chosen, |c| (c.speed, back));
         }
         if labelled(ui, Icon::Freeze, "Freeze Frame", "Hold the picture under the playhead for two seconds").clicked() {
             app.freeze_frame();

@@ -11,6 +11,7 @@
    app.rs        App: the one Document, what is chosen, the players, the jobs
    commands.rs   every command: id, name, key, when it is possible, what it does
    tools.rs      longer jobs: pauses, beats, loudness, captions, other shapes, versions
+   recovery.rs   copies of unsaved work, one file for each window
    prefs.rs      what is remembered between sessions, the layout of the panels included
    theme.rs      colours, sizes, fonts
    ui/           draws App, and calls commands or App methods
@@ -22,8 +23,12 @@
   be undone, and a failed one leaves nothing behind.
 - **One table of commands.** Menus, toolbar buttons, keys and the command search all run the same entry of
   `commands.rs`. Ids never change, because own shortcuts are saved under them.
-- **The window never waits.** Decoding, rendering, analyses and exports run on other threads (`App::run_job`, the
-  players, `previews.rs`). The window takes finished results once per frame. Their progress stands in the status bar.
+- **Slow work runs beside the window.** Decoding, rendering, mixing, analyses and exports run on other threads
+  (`App::run_job`, the players, `previews.rs`). The window takes finished results once per frame. Their progress stands
+  in the status bar.
+- **Some short work still runs on the window's thread:** loading and saving a project (10 to 70 ms with 4,800 clips),
+  asking the disk whether a file is there, and the first look for CLAP plug-ins. On a slow or sleeping network disk the
+  window waits for these.
 - **Immediate mode.** egui draws only when something changes. There is no second tree of widgets that has to be kept in
   line with the project.
 
@@ -70,11 +75,17 @@ No command, key, page or setting was taken away, and the project file format is 
 - **Sizes**: bars 34, lines 26, rows 22, edges 12, corners 5, cards 6 points (`theme::size`).
 - **Type**: the first of Inter, SF Pro, Segoe UI and Noto Sans that the computer has, else the font of egui; 11, 12.5
   and 16 points, bold only for titles and the main action, equal-width figures for times.
-- **Icons** are drawn in `ui/widgets.rs` from lines of one weight on one grid. Each icon button has a tooltip with its
-  key, and a name for screen readers.
+- **Icons** are drawn in `ui/widgets.rs` from lines of one weight on one grid. Each icon button has a tooltip and a
+  name for screen readers. Scroll bars, the auto-select switch of tracks and the colours of markers have no
+  name yet.
+- **Cards** in the browser are used with a double click, by dragging, or with the plus sign. A single click does
+  nothing.
 - **Empty places** say what belongs there and offer the first step.
-- **A control exists only when it does something.** What cannot be used now is greyed out.
-- **Every text** goes through `tr()`; the Nepali words are in `lang/ne.tsv`.
+- **A control exists only when it does something.** What cannot be used now is greyed out, or says why when it is
+  pressed, as a keyframe button does while the playhead is beside the clip.
+- **Texts** go through `tr()`; the Nepali words are in `lang/ne.tsv`. Messages with numbers or names in them, and some
+  technical names, stay English in the Nepali interface. Two tests look for messages that lack a translation and for
+  texts that do not fit.
 
 To add a panel: draw it with the parts in `ui/widgets.rs`, give it to `dock()` in `ui/mod.rs`, which saves its size. To
 add an action: one line in `commands.rs`, and it is in the command search and can get a key.

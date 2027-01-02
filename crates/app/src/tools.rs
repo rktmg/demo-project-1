@@ -25,6 +25,23 @@ fn wait(s: &Pcm, c: &crate::jobs::Control) -> Result<(), String> {
     if s.has_failed() { Err("The sound could not be read".into()) } else { Ok(()) }
 }
 
+/// What came of evening out: a clip with high peaks cannot be made as loud as the others.
+fn told(target: f64, reached: &[f64]) -> String {
+    let clips = |n: usize| format!("{n} clip{}", if n == 1 { "" } else { "s" });
+    let low: Vec<f64> = reached.iter().copied().filter(|l| *l < target - 0.1).collect();
+    let good = reached.len() - low.len();
+    let mut text = Vec::new();
+    if good > 0 {
+        text.push(format!("{} brought to {target:.0} LUFS", clips(good)));
+    }
+    if !low.is_empty() {
+        let least = low.iter().copied().fold(f64::MAX, f64::min);
+        let reached = if low.len() == 1 { format!("{least:.1}") } else { format!("{least:.1} or more") };
+        text.push(format!("{} only to {reached} LUFS, because louder peaks would be cut off", clips(low.len())));
+    }
+    text.join(", ")
+}
+
 // ---- pauses ----
 
 /// A clip that was listened to: its loudness at every frame.
@@ -43,18 +60,34 @@ pub struct PauseTool {
 }
 
 impl PauseTool {
-    /// The pauses on the timeline, clip by clip. Clips that changed since are left out.
-    pub fn cuts(&self, t: &Timeline) -> Vec<(Id, Vec<(i64, i64)>)> {
+    /// The pauses on the timeline, clip by clip, and how many of them have to stay because
+    /// something else lies in them. Clips that changed since are left out.
+    pub fn found(&self, t: &Timeline, linked: bool) -> (edit::Cuts, usize) {
         let frames = |s: f64| (s * t.fps.as_f64()).round() as usize;
         let p = yc_media::Pauses { below_db: self.below_db, shortest: frames(self.shortest_s), keep: frames(self.keep_s) };
         let same = |h: &&Heard| {
             t.clip(h.clip.id).is_some_and(|c| (c.start, c.duration, c.source_in_us, c.speed, c.reverse) == (h.clip.start, h.clip.duration, h.clip.source_in_us, h.clip.speed, h.clip.reverse))
         };
-        self.heard
+        let heard: Vec<&Heard> = self.heard.iter().filter(same).collect();
+        let list: edit::Cuts = heard
             .iter()
-            .filter(same)
-            .map(|h| (h.clip.id, yc_media::pauses(&h.levels, &p).into_iter().map(|(a, b)| (h.clip.start + a as i64, h.clip.start + b as i64)).collect()))
-            .collect()
+            .map(|h| {
+                let from = h.clip.start;
+                let mut levels = h.levels.clone();
+                if self.ripple {
+                    // Time goes for all tracks at once: where another voice speaks it stays.
+                    for o in heard.iter().filter(|o| o.clip.id != h.clip.id) {
+                        for (i, l) in levels.iter_mut().enumerate() {
+                            if let Some(x) = usize::try_from(from + i as i64 - o.clip.start).ok().and_then(|k| o.levels.get(k)) {
+                                *l = l.max(*x);
+                            }
+                        }
+                    }
+                }
+                (h.clip.id, yc_media::pauses(&levels, &p).into_iter().map(|(a, b)| (from + a as i64, from + b as i64)).collect())
+            })
+            .collect();
+        if self.ripple { t.removable(&list, linked) } else { (list, 0) }
     }
 }
 
@@ -120,17 +153,24 @@ impl App {
     /// Cuts the pauses out, as one step.
     pub fn remove_pauses(&mut self) {
         let Some(tool) = self.pauses.take() else { return };
-        let (cuts, linked) = (tool.cuts(self.t()), self.linked);
-        let n: usize = cuts.iter().map(|c| c.1.len()).sum();
+        let linked = self.linked;
+        let (cuts, kept) = tool.found(self.t(), linked);
+        // Two voices that pause together have one pause.
+        let n = cuts.iter().flat_map(|c| &c.1).collect::<std::collections::HashSet<_>>().len();
         if n == 0 {
             return self.complain("There is no pause to cut out");
         }
-        // Later clips first, so the earlier ones are still where they were.
-        let mut cuts = cuts;
-        cuts.sort_by_key(|c| -c.1.first().map_or(0, |r| r.0));
+        let fixed = self.t().video.iter().chain(&self.t().audio).chain(&self.t().subtitle).any(|t| (t.locked || !t.sync_lock) && !t.clips.is_empty());
         if let Some(frames) = self.edit("Remove Pauses", |t| t.cut_out(&cuts, linked, tool.ripple)) {
             let s = frames as f64 / self.t().fps.as_f64();
-            self.say(format!("Cut out {n} pauses, {s:.1} seconds"));
+            let mut text = format!("Cut out {n} {}, {s:.1} seconds", if n == 1 { "pause" } else { "pauses" });
+            if kept > 0 {
+                text += &format!(". {kept} stayed, because a title or sound lies in them");
+            }
+            if tool.ripple && fixed {
+                text += ". Locked tracks and tracks without sync lock did not move";
+            }
+            self.say(text);
         }
     }
 
@@ -236,7 +276,8 @@ impl App {
                 // Below this there is nothing to hear.
                 if meter.integrated() > -65.0 {
                     // The loudest place stays a decibel under the limit.
-                    gains.push((clip.id, (target - meter.integrated()).min(-1.0 - meter.true_peak())));
+                    let (want, most) = (target - meter.integrated(), -1.0 - meter.true_peak());
+                    gains.push((clip.id, want.min(most), meter.integrated() + want.min(most)));
                 }
             }
             if gains.is_empty() {
@@ -244,7 +285,7 @@ impl App {
             }
             Ok(Box::new(move |a: &mut App| {
                 let done = a.edit("Even Out Loudness", |t| {
-                    for (id, db) in &gains {
+                    for (id, db, _) in &gains {
                         t.clip_mut(*id).ok_or(EditError::NoSuchClip)?.params.modify(ParamId::Volume, |v| {
                             // A curve moves as a whole and keeps its shape.
                             let first = v.keys.first().map_or(*db, |k| db - k.value);
@@ -255,7 +296,7 @@ impl App {
                     Ok(())
                 });
                 if done.is_some() {
-                    a.say(format!("{} clips brought to {target:.0} LUFS", gains.len()));
+                    a.say(told(target, &gains.iter().map(|g| g.2).collect::<Vec<_>>()));
                 }
             }))
         });
@@ -405,7 +446,9 @@ impl App {
     pub fn open_version(&mut self, file: &Path) {
         let path = self.doc.path.clone();
         self.keep_version();
-        self.recover(file);
+        if !self.recover(file) {
+            return;
+        }
         self.doc.path = path;
         self.say("This is the earlier version. Save to keep it, or open the project again to go back.");
     }
@@ -502,6 +545,13 @@ mod tests {
         // Another project of the same name has its own.
         assert!(list_versions(&dir, Path::new("/other/one.yacut")).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loudness_is_told_as_it_came_out() {
+        assert_eq!(told(-16.0, &[-16.0]), "1 clip brought to -16 LUFS");
+        assert_eq!(told(-16.0, &[-16.0, -16.04, -19.3]), "2 clips brought to -16 LUFS, 1 clip only to -19.3 LUFS, because louder peaks would be cut off");
+        assert_eq!(told(-16.0, &[-17.0, -18.2]), "2 clips only to -18.2 or more LUFS, because louder peaks would be cut off");
     }
 
     #[test]

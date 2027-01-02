@@ -12,6 +12,7 @@ mod lang;
 mod nested;
 mod player;
 mod previews;
+mod recovery;
 mod sound;
 mod prefs;
 mod theme;
