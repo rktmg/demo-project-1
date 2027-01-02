@@ -32,7 +32,7 @@ Taken from the source and checked by pressing and running things, not from a pla
 How the old and the new version were compared:
 
 - All 139 commands of the old version are in the new one under the same id and name; 23 came in addition.
-- All 175 tests of the old version are still there; 43 came in addition. 217 pass, and two are left out as before:
+- All 175 tests of the old version are still there; 44 came in addition. 217 pass, and two are left out as before:
   one needs a sound device, the other writes sample files. Two of the old tests press other things now,
   because the Deliver tab is an Export button and the Media and Cut pages moved into a menu.
 - The demo project, exported without loss by both versions, gives the same picture and the same sound bit for bit.
