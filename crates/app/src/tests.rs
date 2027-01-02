@@ -1459,3 +1459,17 @@ fn the_texts_of_the_interface_fit() {
     u.app().apply_prefs();
     assert!(cut.is_empty(), "{cut:#?}");
 }
+
+/// "Pitch Follows" in Nepali was cut off on Windows, whose letters are wider. It has to leave
+/// room for that in the 88 points a name in the inspector gets, whatever fonts are here.
+#[test]
+fn pitch_follows_fits_with_wider_letters() {
+    let u = Ui::new();
+    crate::lang::choose(crate::prefs::Language::Nepali);
+    let text = crate::lang::tr("Pitch Follows").to_string();
+    crate::lang::choose(crate::prefs::Language::English);
+    assert_ne!(text, "Pitch Follows");
+    let font = eframe::egui::FontId::proportional(12.0);
+    let width = u.h.ctx.fonts_mut(|f| f.layout_no_wrap(text, font, eframe::egui::Color32::WHITE).size().x);
+    assert!(width * 1.25 < 88.0, "{width}");
+}
