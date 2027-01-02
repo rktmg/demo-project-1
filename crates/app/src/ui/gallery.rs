@@ -69,9 +69,7 @@ fn picture(app: &mut App, ui: &mut Ui, key: &str, title: &str, version: u64, dat
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.set_min_width(ui.available_width());
+    bar(ui, |ui| {
             if tab(ui, "Gallery", !app.color.luts).clicked() {
                 app.color.luts = false;
             }
@@ -89,10 +87,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     app.color.wipe = None;
                 }
             });
-        });
     });
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(6.0).show(ui, |ui| if app.color.luts { luts(app, ui) } else { stills(app, ui) });
+        egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 6, top: 6, bottom: 0 }).show(ui, |ui| if app.color.luts { luts(app, ui) } else { stills(app, ui) });
     });
 }
 
@@ -159,7 +156,7 @@ fn stills(app: &mut App, ui: &mut Ui) {
         });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (name, g) in yc_core::grade::looks() {
+            for (i, (name, g)) in yc_core::grade::looks().into_iter().enumerate() {
                 let version = base.as_ref().map_or(0, |b| b.0 * 1_000_003 + b.1 as u64 + 1);
                 let r = picture(app, ui, &format!("look{name}"), tr(name), version, || {
                     let (_, _, f) = base.as_ref()?;
@@ -168,11 +165,15 @@ fn stills(app: &mut App, ui: &mut Ui) {
                     Some((img.w, img.h, img.to_picture().data))
                 });
                 if r.on_hover_text(tr("Double-click to add it as a node")).double_clicked() {
-                    if let Some(t) = target(app) {
-                        edit_grade(app, &t, &format!("Look {name}"), false, |x| {
-                            let id = x.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-                            x.nodes.push(GradeNode { id, label: name.into(), ..g.nodes[0].clone() });
-                        });
+                    if app.color.timeline {
+                        if let Some(t) = target(app) {
+                            edit_grade(app, &t, &format!("Look {name}"), false, |x| {
+                                let id = x.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+                                x.nodes.push(GradeNode { id, label: name.into(), ..g.nodes[0].clone() });
+                            });
+                        }
+                    } else {
+                        app.add_library(LibraryItem::Look(i));
                     }
                 }
             }
@@ -180,7 +181,7 @@ fn stills(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn luts(app: &mut App, ui: &mut Ui) {
+pub fn luts(app: &mut App, ui: &mut Ui) {
     if app.prefs.lut_folders.is_empty() {
         ui.label(RichText::new(tr("Add a folder with .cube files")).color(th().dim).small());
     }

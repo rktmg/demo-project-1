@@ -3,7 +3,7 @@
 
 use super::widgets::*;
 use crate::app::*;
-use crate::commands::{find, ALL};
+use crate::commands::ALL;
 use crate::lang::tr;
 use crate::prefs::{KeySet, Language, Look};
 use crate::theme::*;
@@ -75,6 +75,7 @@ pub fn preferences(app: &mut App, ui: &mut Ui, page: &mut usize) {
         }
         1 => {
             row(ui, "Save a Copy Every", &mut |ui| drop(ui.add(egui::DragValue::new(&mut p.autosave_seconds).range(5..=600).suffix(" s")).named("Save a Copy Every")));
+            row(ui, "Earlier Versions to Keep", &mut |ui| drop(ui.add(egui::DragValue::new(&mut p.backups).range(0..=200)).named("Earlier Versions to Keep")));
             row(ui, "Length of Still Pictures", &mut |ui| drop(ui.add(egui::DragValue::new(&mut p.still_seconds).range(0.1..=600.0).speed(0.1).suffix(" s")).named("Length of Still Pictures")));
             row(ui, "Length of Transitions", &mut |ui| {
                 ui.add(egui::DragValue::new(&mut p.transition_frames).range(0..=500)).named("Length of Transitions");
@@ -162,7 +163,7 @@ fn plugins(app: &mut App, ui: &mut Ui, folders: &mut Vec<std::path::PathBuf>) {
 /// All commands by name. Returns whether it stays open.
 pub fn palette(app: &mut App, ui: &mut Ui, text: &mut String, chosen: &mut usize) -> bool {
     ui.set_width(440.0);
-    let field = ui.add(egui::TextEdit::singleline(text).hint_text(tr("What should be done?")).desired_width(f32::INFINITY)).named("Find a command");
+    let field = ui.add(egui::TextEdit::singleline(text).hint_text(tr("Find a command, effect, title or transition")).desired_width(f32::INFINITY)).named("Find a command");
     if !field.has_focus() {
         field.request_focus();
     }
@@ -170,11 +171,20 @@ pub fn palette(app: &mut App, ui: &mut Ui, text: &mut String, chosen: &mut usize
         *chosen = 0;
     }
     let words: Vec<String> = text.to_lowercase().split_whitespace().map(String::from).collect();
-    let list: Vec<_> = ALL
+    enum Found {
+        Command(&'static crate::commands::Command),
+        Thing(LibraryItem),
+    }
+    let fits = |label: &str| words.iter().all(|w| label.to_lowercase().contains(w) || tr(label).to_lowercase().contains(w));
+    let mut list: Vec<Found> = ALL
         .iter()
-        .filter(|c| c.id != "palette" && c.page.is_none_or(|p| p == app.page))
-        .filter(|c| words.iter().all(|w| c.label.to_lowercase().contains(w) || tr(c.label).to_lowercase().contains(w)))
+        .filter(|c| c.id != "palette" && c.page.is_none_or(|p| p == app.page) && fits(c.label))
+        .map(Found::Command)
         .collect();
+    // Effects, titles and the like come after what the program does, and only when asked for.
+    if !words.is_empty() {
+        list.extend(super::browser::everything().into_iter().filter(|i| fits(i.label())).map(Found::Thing));
+    }
     let (up, down, enter) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Enter)));
     if down {
         *chosen += 1;
@@ -183,33 +193,56 @@ pub fn palette(app: &mut App, ui: &mut Ui, text: &mut String, chosen: &mut usize
         *chosen = chosen.saturating_sub(1);
     }
     *chosen = (*chosen).min(list.len().saturating_sub(1));
-    let mut run = enter.then(|| list.get(*chosen).map(|c| c.id)).flatten();
-    egui::ScrollArea::vertical().max_height(330.0).auto_shrink([false, true]).show(ui, |ui| {
-        for (i, c) in list.iter().enumerate() {
-            let on = (c.on)(app);
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("Run {}", c.label)));
+    let mut run = enter.then_some(*chosen).filter(|i| *i < list.len());
+    egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+        if list.is_empty() {
+            ui.label(RichText::new(tr("Nothing found")).color(th().dim));
+        }
+        for (i, f) in list.iter().enumerate() {
+            let (label, on, side) = match f {
+                Found::Command(c) => (c.label, (c.on)(app), app.keymap.shown(c.id)),
+                Found::Thing(t) => (t.label(), true, tr(kind_of(*t)).to_string()),
+            };
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), size::LINE), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("Run {label}")));
             if i == *chosen || resp.hovered() {
-                ui.painter().rect_filled(r, 4.0, if i == *chosen { th().accent_dark } else { th().hover });
+                ui.painter().rect_filled(r, size::ROUND, if i == *chosen { th().accent.gamma_multiply(0.3) } else { th().hover });
             }
             let color = if on { th().text } else { th().dim };
-            label_at(ui.painter(), r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, tr(c.label), 13.0, color);
-            label_at(ui.painter(), r.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, &app.keymap.shown(c.id), 11.0, th().dim);
+            label_at(ui.painter(), r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, tr(label), 13.0, color);
+            label_at(ui.painter(), r.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, &side, 11.0, th().dim);
             if (up || down) && i == *chosen {
                 resp.scroll_to_me(None);
             }
             if resp.clicked() {
-                run = Some(c.id);
+                run = Some(i);
             }
         }
     });
-    if let Some(c) = run.and_then(find) {
-        if (c.on)(app) {
-            (c.run)(app);
+    match run.map(|i| &list[i]) {
+        Some(Found::Command(c)) => {
+            if (c.on)(app) {
+                (c.run)(app);
+            }
+            false
         }
-        return false;
+        Some(Found::Thing(t)) => {
+            app.add_library(*t);
+            false
+        }
+        None => true,
     }
-    true
+}
+
+fn kind_of(i: LibraryItem) -> &'static str {
+    match i {
+        LibraryItem::Title(_) => "Title",
+        LibraryItem::Effect(_) => "Effect",
+        LibraryItem::Transition(_) => "Transition",
+        LibraryItem::AudioEffect(_) => "Audio effect",
+        LibraryItem::Look(_) => "Look",
+        _ => "Graphic",
+    }
 }
 
 /// Every clip of the timeline in its order; a click goes there.

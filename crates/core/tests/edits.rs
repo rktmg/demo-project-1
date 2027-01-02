@@ -468,3 +468,64 @@ fn random_edits_keep_every_rule() {
         assert_eq!(d.project().timeline().duration(), 0);
     }
 }
+
+#[test]
+fn stretches_are_cut_out_of_a_pair_and_closed() {
+    let (mut t, ids) = timeline(&[
+        (V1, clip("a", 10, 100, 0, 200)),
+        (A1, clip("a", 10, 100, 0, 200)),
+        (V1, clip("b", 110, 20, 0, 20)),
+    ]);
+    t.link(&ids[..2]).unwrap();
+    // One at the very start, one inside, one that reaches past the end.
+    let n = t.cut_out(&[(ids[1], vec![(50, 60), (0, 20), (100, 400)])], true, true).unwrap();
+    t.check().unwrap();
+    assert_eq!(n, 30);
+    assert_eq!(layout(&t, V1), l(&[("a", 10, 40), ("a", 40, 80), ("b", 80, 100)]));
+    assert_eq!(layout(&t, A1), l(&[("a", 10, 40), ("a", 40, 80)]));
+    let second = &t.track(A1).unwrap().clips[1];
+    assert_eq!(FPS.us_to_frames(second.source_us(0, FPS)), 50);
+    // Without closing, the rest stays where it is.
+    let id = t.track(V1).unwrap().clips[2].id;
+    assert_eq!(t.cut_out(&[(id, vec![(85, 90)])], true, false).unwrap(), 5);
+    assert_eq!(layout(&t, V1)[2..], l(&[("b", 80, 85), ("b", 90, 100)]));
+    assert_eq!(t.cut_out(&[(id, vec![(95, 90)])], true, true).unwrap(), 0);
+}
+
+#[test]
+fn media_goes_into_folders_and_out_again() {
+    let mut p = Project::new("p");
+    let id = p.add_media(MediaItem::stub("/a.mp4".into(), MediaKind::Video));
+    let a = p.add_folder("Interviews");
+    assert_eq!((a.as_str(), p.add_folder("Interviews").as_str()), ("Interviews", "Interviews 2"));
+    p.move_to_folder(&[id], &a);
+    p.rename_folder(&a, "Talks");
+    assert_eq!((p.media[0].bin.as_str(), p.folders()), ("Talks", vec!["Interviews 2".into(), "Talks".to_string()]));
+    p.rename_folder("Talks", "");
+    assert_eq!((p.media[0].bin.as_str(), p.folders().len()), ("", 1));
+}
+
+#[test]
+fn a_wide_film_becomes_an_upright_one() {
+    let mut p = Project::new("p");
+    let mut m = MediaItem::stub("/a.mp4".into(), MediaKind::Video);
+    (m.width, m.height, m.duration_us) = (1920, 1080, 10_000_000);
+    let id = p.add_media(m);
+    let mut full = Clip::new(ClipKind::Media { media: id }, "full", 0, 50);
+    full.params.set(ParamId::PosX, 0, 192.0);
+    let mut small = Clip::new(ClipKind::Media { media: id }, "small", 0, 50);
+    small.params.set(ParamId::ZoomX, 0, 0.3);
+    small.params.set(ParamId::ZoomY, 0, 0.3);
+    p.timeline_mut().overwrite(vec![(V1, full), (V2, small)]).unwrap();
+    p.reframe(1080, 1920, true);
+    let t = p.timeline();
+    assert_eq!((t.width, t.height), (1080, 1920));
+    let z = |r: TrackRef| t.track(r).unwrap().clips[0].params.at(ParamId::ZoomY, 0);
+    // 1080 wide it would be 607.5 high; to fill 1920 it is 3.16 times as large.
+    assert!((z(V1) - 1920.0 / 607.5).abs() < 1e-6, "{}", z(V1));
+    assert_eq!(z(V2), 0.3);
+    assert!((t.video[0].clips[0].params.at(ParamId::PosX, 0) - 108.0).abs() < 1e-9);
+    // And back again.
+    p.reframe(1920, 1080, true);
+    assert!((p.timeline().video[0].clips[0].params.at(ParamId::ZoomX, 0) - 1.0).abs() < 1e-6);
+}

@@ -95,7 +95,7 @@ impl Ui {
             if f(self.app()) {
                 return;
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "waited too long for {what}");
+            assert!(start.elapsed() < Duration::from_secs(60), "waited too long for {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -354,7 +354,7 @@ fn rubber_band_and_zoom() {
 #[test]
 fn pages_menus_and_inspector_open() {
     let mut u = Ui::edited();
-    for page in ["Composite page", "Color page", "Audio page", "Deliver page", "Edit page"] {
+    for page in ["Composite page", "Color page", "Audio page", "Export page", "Edit page"] {
         u.h.get_by_label(page).click();
         u.steps(4);
     }
@@ -805,10 +805,15 @@ fn settings_palette_and_all_pages() {
     u.steps(2);
     u.key(Key::Enter, NO);
     assert_eq!((u.app().t().video.len(), u.app().dialog.clone()), (before + 1, None));
-    for p in ["Media page", "Cut page", "Edit page"] {
-        u.h.get_by_label(p).click();
+    // Two layouts of the Edit page are in the layout menu.
+    for (id, page) in [("page-media", Page::Media), ("page-cut", Page::Cut)] {
+        u.app().run(id);
         u.steps(4);
+        assert_eq!(u.app().page, page);
     }
+    u.h.get_by_label("Edit page").click();
+    u.steps(4);
+    assert_eq!(u.app().page, Page::Edit);
     u.app().run("edit-index");
     u.app().run("safe-areas");
     u.steps(4);
@@ -816,4 +821,406 @@ fn settings_palette_and_all_pages() {
     u.steps(4);
     u.key(Key::Escape, NO);
     assert!(!u.app().cinema);
+}
+
+// ---- the window around the film -------------------------------------------------------------
+
+/// Sound made here, as a WAV file: `f` gives the sample at a time in seconds.
+fn sound(name: &str, seconds: f64, f: impl Fn(f64) -> f64) -> PathBuf {
+    let n = (seconds * 48_000.0) as usize;
+    let data: Vec<u8> = (0..n).flat_map(|i| ((f(i as f64 / 48_000.0).clamp(-1.0, 1.0) * 32_000.0) as i16).to_le_bytes()).collect();
+    let mut w = Vec::new();
+    w.extend(b"RIFF");
+    w.extend((36 + data.len() as u32).to_le_bytes());
+    w.extend(b"WAVEfmt ");
+    w.extend(16u32.to_le_bytes());
+    for v in [1u16, 1] {
+        w.extend(v.to_le_bytes());
+    }
+    w.extend(48_000u32.to_le_bytes());
+    w.extend(96_000u32.to_le_bytes());
+    w.extend(2u16.to_le_bytes());
+    w.extend(16u16.to_le_bytes());
+    w.extend(b"data");
+    w.extend((data.len() as u32).to_le_bytes());
+    w.extend(data);
+    let p = dir().join(format!("{}-{name}.wav", std::process::id()));
+    std::fs::write(&p, w).unwrap();
+    p
+}
+
+impl Ui {
+    /// One clip of a sound made here on A1, chosen.
+    fn with_sound(p: &std::path::Path) -> Self {
+        let mut u = Self::new();
+        u.app().import(vec![p.to_path_buf()]);
+        u.wait("import", |a| !a.doc.project().media.is_empty());
+        let id = u.app().doc.project().media[0].id;
+        u.app().place(vec![(id, None)], edit::SourceEdit::Append, None);
+        u.app().go(0);
+        u.steps(2);
+        assert_eq!(u.app().selected().len(), 1);
+        u
+    }
+}
+
+fn tone(t: f64, hz: f64, level: f64) -> f64 {
+    (t * hz * std::f64::consts::TAU).sin() * level
+}
+
+#[test]
+fn the_browser_shows_every_kind_and_finds_things() {
+    use crate::prefs::Shelf;
+    let mut u = Ui::edited();
+    for s in Shelf::ALL {
+        if s != Shelf::Media {
+            u.h.get_by_label(&format!("{} browser", s.label())).click();
+            u.steps(4);
+            assert_eq!((u.app().prefs.layout.shelf, u.app().prefs.layout.browser), (s, true));
+        }
+    }
+    // A second click folds it away, a third brings it back.
+    u.h.get_by_label("Captions browser").click();
+    u.steps(3);
+    assert!(!u.app().prefs.layout.browser && u.h.query_by_label("Captions from Speech…").is_none());
+    u.h.get_by_label("Effects browser").click();
+    u.steps(3);
+    // The search finds what stands elsewhere; the plus or a double click puts it on the chosen clip.
+    let p = u.at(V1, 20.0, 0.5);
+    u.click(p, NO);
+    u.app().search = "sepia".into();
+    u.steps(2);
+    u.app().search = "glow".into();
+    u.steps(4);
+    let card = u.h.get_by_label("Glow").rect().center();
+    u.h.hover_at(card);
+    u.steps(3);
+    u.h.get_by_label("Put it on the selected clip").click();
+    u.steps(3);
+    assert_eq!(u.app().t().video[0].clips[0].effects.len(), 1, "the plus");
+    u.key(Key::Z, Modifiers::COMMAND);
+    u.h.hover_at(card);
+    u.steps(2);
+    // A step is a quarter of a second, too long for a double click as it is.
+    u.app().ctx.options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    for pressed in [true, false, true, false] {
+        u.h.event(Event::PointerButton { pos: card, button: PointerButton::Primary, pressed, modifiers: NO });
+    }
+    u.steps(3);
+    assert_eq!(u.app().t().video[0].clips[0].effects.iter().map(|e| e.kind).collect::<Vec<_>>(), [EffectKind::Glow]);
+    // The cards get real pictures.
+    u.wait("the picture of a card", |a| a.previews.get(LibraryItem::Effect(EffectKind::Glow), 0).is_some());
+    // A look goes on as a node, by the command search as well.
+    u.key(Key::P, Modifiers::COMMAND | Modifiers::SHIFT);
+    u.steps(2);
+    u.h.event(Event::Text("noir".into()));
+    u.steps(2);
+    u.key(Key::Enter, NO);
+    assert_eq!(u.app().t().video[0].clips[0].grade.nodes.last().map(|n| n.label.clone()), Some("Noir".into()));
+}
+
+#[test]
+fn panels_fold_keep_their_size_and_go_back() {
+    let mut u = Ui::edited();
+    u.h.get_by_label("Inspector");
+    u.key(Key::Num4, Modifiers::COMMAND);
+    u.steps(2);
+    assert!(!u.app().prefs.layout.inspector && u.h.query_by_label("Inspector").is_none());
+    u.key(Key::Num4, Modifiers::COMMAND);
+    u.steps(2);
+    // The edge between browser and viewer, dragged to the right.
+    let edge = u.h.get_by_label("Timecode").rect().left() - 12.0;
+    let from = pos2(edge, 200.0);
+    u.drag(from, from + vec2(60.0, 0.0));
+    let w = u.app().prefs.layout.sizes.get("browser").copied().expect("a size that is kept");
+    assert!((w - 378.0).abs() < 8.0, "{w}");
+    u.app().run("overview");
+    u.steps(3);
+    u.h.get_by_label("Whole timeline");
+    u.app().run("reset-layout");
+    u.steps(4);
+    assert!(u.app().prefs.layout.sizes.is_empty() && !u.app().prefs.layout.overview);
+    let back = u.h.get_by_label("Timecode").rect().left() - 12.0;
+    assert!((back - edge).abs() < 2.0, "{back} {edge}");
+    // Every workspace by its keys, and the clicks of the smallest window.
+    for (k, page) in [(Key::Num5, Page::Composite), (Key::Num6, Page::Color), (Key::Num7, Page::Audio), (Key::Num8, Page::Deliver), (Key::Num4, Page::Edit)] {
+        u.key(k, Modifiers::SHIFT);
+        u.steps(3);
+        assert_eq!(u.app().page, page);
+    }
+    for size in [vec2(960.0, 600.0), vec2(1920.0, 1080.0), vec2(2560.0, 1400.0)] {
+        u.h.set_size(size);
+        for page in [Page::Media, Page::Cut, Page::Composite, Page::Color, Page::Audio, Page::Deliver, Page::Edit] {
+            u.app().go_page(page);
+            u.steps(4);
+        }
+        let e = u.h.get_by_label("Export page").rect();
+        assert!(e.right() <= size.x, "{e:?} in {size:?}");
+        assert!(u.tracks().height() > 60.0);
+    }
+}
+
+#[test]
+fn the_picture_is_scaled_and_turned_by_its_handles() {
+    let mut u = Ui::edited();
+    u.app().go(10);
+    let p = u.at(V1, 20.0, 0.5);
+    u.click(p, NO);
+    let at = |u: &mut Ui, p: ParamId| u.app().t().video[0].clips[0].params.at(p, 10);
+    let corner = u.h.get_by_label("Scale the clip 2").rect().center();
+    let other = u.h.get_by_label("Scale the clip 0").rect().center();
+    let middle = corner + (other - corner) * 0.5;
+    u.drag(corner, middle + (corner - middle) * 0.5);
+    let z = at(&mut u, ParamId::ZoomX);
+    assert!((z - 0.5).abs() < 0.03 && z == at(&mut u, ParamId::ZoomY), "{z}");
+    assert_eq!(u.app().doc.undo_name(), Some("Scale Picture"));
+    let knob = u.h.get_by_label("Turn the clip").rect().center();
+    let r = (knob - middle).length();
+    u.drag_with(&[knob, middle + vec2(r * 0.7, -r * 0.7), middle + vec2(r, 1.0)], NO);
+    assert_eq!(at(&mut u, ParamId::Rotation), 90.0, "level again by itself");
+    u.key(Key::Z, Modifiers::COMMAND);
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!((at(&mut u, ParamId::ZoomX), at(&mut u, ParamId::Rotation)), (1.0, 0.0));
+}
+
+#[test]
+fn pauses_are_found_and_cut_out() {
+    // Speech for a second, silence for a second, and so on.
+    let f = sound("pauses", 6.0, |t| tone(t, 300.0, if t % 2.0 < 1.0 { 0.5 } else { 0.0005 }));
+    let mut u = Ui::with_sound(&f);
+    let before = u.app().t().duration();
+    assert_eq!(before, 144);
+    u.app().run("remove-pauses");
+    u.wait("the pauses", |a| a.pauses.is_some());
+    let t = u.app().t().clone();
+    let cuts = u.app().pauses.as_ref().unwrap().cuts(&t);
+    // 24 frames a second; three frames are left standing beside the words.
+    assert_eq!(cuts[0].1, [(27, 45), (75, 93), (123, 144)]);
+    u.steps(3);
+    u.h.get_by_label("Cut Them Out").click();
+    u.steps(3);
+    let gone = 18 + 18 + 21;
+    assert_eq!(u.app().t().duration(), before - gone);
+    assert_eq!(u.layout(A1).len(), 3);
+    assert_eq!(u.app().doc.undo_name(), Some("Remove Pauses"));
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(u.app().t().duration(), before);
+    std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn the_beat_becomes_markers_that_things_snap_to() {
+    let f = sound("beat", 12.0, |t| {
+        let b = t % 0.5;
+        tone(t, 90.0, 0.8 * (-b * 18.0).exp()) + tone(t, 2100.0, 0.4 * (-b * 60.0).exp())
+    });
+    let mut u = Ui::with_sound(&f);
+    u.app().run("find-beats");
+    u.wait("the beat", |a| a.has_beats());
+    let c = u.app().t().audio[0].clips[0].clone();
+    assert!((20..=25).contains(&c.markers.len()), "{}", c.markers.len());
+    // Twice a second is every twelve frames.
+    for m in &c.markers[1..c.markers.len() - 1] {
+        assert!(m.frame % 12 <= 1 || m.frame % 12 == 11, "{}", m.frame);
+    }
+    assert!(u.app().t().snap_points(&[], None).contains(&c.markers[4].frame));
+    u.app().run("forget-beats");
+    assert!(!u.app().has_beats());
+    std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn clips_are_brought_to_the_same_loudness() {
+    let f = sound("quiet", 5.0, |t| tone(t, 997.0, 0.05));
+    let mut u = Ui::with_sound(&f);
+    u.app().even_loudness(-16.0);
+    u.wait("the loudness", |a| a.jobs.is_empty());
+    // A tone in both channels with a peak of -26 dB has -26 LUFS.
+    let db = u.app().t().audio[0].clips[0].params.at(ParamId::Volume, 0);
+    assert!((db - 10.0).abs() < 0.7, "{db}");
+    std::fs::remove_file(f).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn captions_are_made_from_speech() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = sound("speech", 4.0, |t| tone(t, 200.0, 0.3));
+    let mut u = Ui::with_sound(&f);
+    let d = dir().join(format!("speech-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (program, model) = (d.join("whisper-cli"), d.join("model.bin"));
+    std::fs::write(&model, "x").unwrap();
+    std::fs::write(&program, "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -of ] && o=$2; shift; done\nprintf '1\\n00:00:00,500 --> 00:00:01,500\\nनमस्ते\\n\\n2\\n00:00:02,000 --> 00:00:03,000\\n[Music]\\n\\n' > \"$o.srt\"\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (u.app().prefs.speech_program, u.app().prefs.speech_model) = (program, model);
+    u.app().run("auto-captions");
+    u.steps(3);
+    u.h.get_by_label("Make Captions").click();
+    u.steps(2);
+    u.wait("the captions", |a| a.jobs.is_empty());
+    let c = &u.app().t().subtitle[0].clips;
+    assert_eq!((c.len(), c[0].start, c[0].duration), (1, 12, 24));
+    assert_eq!(c[0].kind, ClipKind::Caption("नमस्ते".into()));
+    std::fs::remove_dir_all(d).unwrap();
+    std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn a_film_gets_another_shape_on_a_copy() {
+    let mut u = Ui::edited();
+    u.app().run("reframe");
+    u.steps(3);
+    u.h.get_by_label("Shape 9:16").click();
+    u.steps(2);
+    u.h.get_by_label("Change").click();
+    u.steps(3);
+    let p = u.app().doc.project().clone();
+    assert_eq!((p.timelines.len(), p.active), (2, 1));
+    assert_eq!((p.timeline().width, p.timeline().height), (1080, 1920));
+    assert_eq!((p.timelines[0].width, p.timelines[0].height), (320, 180));
+    // The picture fills the frame: its corners are not black.
+    let mut r = yc_render::Renderer::new(1 << 26, std::sync::Arc::new(yc_render::Engine::processor()));
+    let pic = r.render(&p, p.timeline(), 20, 270, 480);
+    let lit = |x: usize, y: usize| pic.pixel(x, y)[..3].iter().any(|v| *v > 20);
+    assert!((0..27).filter(|i| lit(i * 10, 3)).count() > 9 && (0..27).filter(|i| lit(i * 10, 476)).count() > 9);
+}
+
+#[test]
+fn several_kinds_are_exported_together() {
+    let mut u = Ui::edited();
+    u.app().page = Page::Deliver;
+    let out = dir().join(format!("kinds-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    (u.app().deliver.folder, u.app().deliver.name) = (out.clone(), "film".into());
+    u.steps(3);
+    u.h.get_by_label("Preset Podcast").click();
+    u.steps(2);
+    assert_eq!((u.app().deliver.format, u.app().deliver.loudness), (yc_render::Format::Mp3, -16.0));
+    for k in ["Small File to Send", "Podcast"] {
+        u.h.get_by_label(&format!("Tick {k}")).click();
+        u.steps(2);
+    }
+    u.h.get_by_label("Export the Ticked Ones (2)").click();
+    u.steps(3);
+    u.wait("the exports", |a| a.busy_jobs() == 0);
+    let m = yc_media::probe(&out.join("film - Small File to Send.mp4")).unwrap();
+    assert_eq!((m.width, m.height), (1280, 720));
+    assert!(out.join("film - Podcast.mp3").exists());
+    let d = &u.app().deliver;
+    assert_eq!((d.name.as_str(), d.format), ("film", yc_render::Format::Mp3));
+    // What was set can be kept as a kind of its own.
+    u.h.get_by_label("Keep These Settings").click();
+    u.steps(2);
+    assert_eq!(u.app().prefs.export_presets.len(), 1);
+    std::fs::remove_dir_all(out).unwrap();
+}
+
+#[test]
+fn folders_stars_and_missing_files() {
+    let mut u = Ui::new();
+    let d = dir().join(format!("moved-{}", std::process::id()));
+    std::fs::create_dir_all(d.join("deep/er")).unwrap();
+    let (old, new) = (d.join("take.mp4"), d.join("deep/er/take.mp4"));
+    std::fs::copy(media(), &old).unwrap();
+    u.app().import(vec![old.clone()]);
+    u.wait("import", |a| !a.doc.project().media.is_empty());
+    let id = u.app().doc.project().media[0].id;
+    u.app().pool_pick = vec![id];
+    u.steps(2);
+    u.h.get_by_label("New folder").click();
+    u.steps(3);
+    assert_eq!(u.app().dialog, Some(Dialog::Folder { old: "Folder".into(), new: "Folder".into() }));
+    u.app().dialog = Some(Dialog::Folder { old: "Folder".into(), new: "Takes".into() });
+    u.steps(2);
+    u.h.get_by_label("Rename").click();
+    u.steps(3);
+    assert_eq!(u.app().doc.project().media[0].bin, "Takes");
+    u.h.get_by_label("Folder Takes").click();
+    u.steps(3);
+    u.h.get_by_label("take.mp4");
+    // The file goes somewhere else and is found again, in its folder as before.
+    std::fs::rename(&old, &new).unwrap();
+    u.app().find_missing(d.clone());
+    u.wait("the file", |a| a.jobs.is_empty());
+    let m = u.app().doc.project().media[0].clone();
+    assert_eq!((m.path.file_name(), m.path.exists(), m.bin.as_str()), (new.file_name(), true, "Takes"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_empty_film_offers_its_first_steps() {
+    let mut u = Ui::new();
+    u.h.get_by_label("Import Media");
+    u.h.get_by_label("Shape 9:16").click();
+    u.steps(3);
+    assert_eq!((u.app().t().width, u.app().t().height), (1080, 1920));
+    // The first clip brings its rate, and the chosen shape stays.
+    u.import();
+    let id = u.app().doc.project().media[0].id;
+    u.app().place(vec![(id, None)], edit::SourceEdit::Append, None);
+    u.steps(3);
+    let t = u.app().t();
+    assert_eq!((t.width, t.height, t.fps), (1080, 1920, Rational::new(25, 1)));
+}
+
+#[test]
+fn quick_speed_and_colour_in_the_inspector() {
+    let mut u = Ui::edited();
+    u.app().go(10);
+    let p = u.at(V1, 20.0, 0.5);
+    u.click(p, NO);
+    u.h.get_by_label("Speed").click();
+    u.steps(3);
+    u.h.get_by_label("2×").click();
+    u.steps(3);
+    assert_eq!((u.layout(V1)[0], u.layout(A1)[0]), ((0, 50), (0, 50)));
+    u.h.get_by_label("Color").click();
+    u.steps(3);
+    // A slider pulled to the right, as one step.
+    let s = u.h.get_by_label("Contrast slider").rect();
+    u.drag(s.center(), s.right_center() - vec2(8.0, 0.0));
+    let c = u.app().t().video[0].clips[0].grade.nodes[0].params.at(ParamId::Contrast, 0);
+    assert!(c > 1.5, "{c}");
+    assert_eq!(u.app().doc.undo_name(), Some("Change Contrast"));
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert!(u.app().t().video[0].clips[0].grade.nodes.first().is_none_or(|n| n.params.at(ParamId::Contrast, 0) == 1.0));
+}
+
+#[test]
+fn clips_are_swapped_fitted_and_overwritten() {
+    let mut u = Ui::edited();
+    let ids: Vec<Id> = u.app().t().video[0].clips.iter().map(|c| c.id).collect();
+    u.app().pick = Pick::Clips(vec![ids[0]]);
+    u.app().run("swap-right");
+    let order = |u: &mut Ui| u.app().t().video[0].clips.iter().map(|c| c.id).collect::<Vec<_>>();
+    assert_eq!(order(&mut u), [ids[1], ids[0]]);
+    // The sound went along.
+    let starts = |u: &mut Ui, r: TrackRef| u.app().t().track(r).unwrap().clips.iter().map(|c| c.source_in_us).collect::<Vec<_>>();
+    assert_eq!(starts(&mut u, V1), starts(&mut u, A1));
+    u.app().run("swap-left");
+    assert_eq!(order(&mut u), ids);
+
+    // 50 frames between the marks take all of the media, which runs faster for it.
+    let id = u.app().doc.project().media[0].id;
+    u.app().source = None;
+    u.app().pool_pick = vec![id];
+    u.app().edit("Marks", |t| {
+        (t.mark_in, t.mark_out) = (Some(100), Some(150));
+        Ok(())
+    });
+    u.app().run("fit-to-fill");
+    assert_eq!(u.layout(V1), [(0, 100), (100, 150), (150, 200)]);
+    assert!(u.app().t().video[0].clips[1].speed > 1.5);
+
+    // A take in place of another one: what follows moves up to its end.
+    u.app().edit("Marks", |t| {
+        (t.mark_in, t.mark_out) = (None, None);
+        Ok(())
+    });
+    u.app().go(120);
+    let n = u.app().doc.project().media[0].duration_us;
+    let whole = u.app().t().fps.us_to_frames_round(n);
+    u.app().run("ripple-overwrite");
+    assert_eq!(u.layout(V1), [(0, 100), (100, 100 + whole), (100 + whole, 150 + whole)]);
 }

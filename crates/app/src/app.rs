@@ -111,7 +111,6 @@ pub enum After {
     New,
     Open(PathBuf),
     OpenDialog,
-    /// A project that was made from another program's file.
     Quit,
 }
 
@@ -129,6 +128,13 @@ pub enum Dialog {
     Palette(String, usize),
     Rename(Renaming, String),
     Multicam { media: Vec<Id>, by: crate::nested::SyncBy },
+    /// A folder of the media pool gets another name.
+    Folder { old: String, new: String },
+    /// Another shape for the film.
+    Reframe { width: u32, height: u32, fill: bool, copy: bool },
+    Loudness(f64),
+    Speech { track: Option<usize>, translate: bool, letters: u32 },
+    Versions(Vec<(u64, PathBuf)>),
 }
 
 /// What the rename dialog gives a name.
@@ -153,7 +159,7 @@ pub enum Payload {
     Library(LibraryItem),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LibraryItem {
     /// Index into `Title::presets`.
     Title(usize),
@@ -164,9 +170,24 @@ pub enum LibraryItem {
     Effect(EffectKind),
     Transition(TransitionKind),
     AudioEffect(AudioFxKind),
+    /// Index into `grade::looks`.
+    Look(usize),
 }
 
 impl LibraryItem {
+    /// How it is named in the settings; stays the same when the list grows.
+    pub fn key(self) -> String {
+        let group = match self {
+            LibraryItem::Title(_) => "title",
+            LibraryItem::Solid | LibraryItem::Generator(_) | LibraryItem::Adjustment | LibraryItem::Composition => "graphic",
+            LibraryItem::Effect(_) => "effect",
+            LibraryItem::Transition(_) => "transition",
+            LibraryItem::AudioEffect(_) => "sound",
+            LibraryItem::Look(_) => "look",
+        };
+        format!("{group}/{}", self.label())
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             LibraryItem::Title(i) => Title::presets().get(i).map_or("Text", |p| p.0),
@@ -177,6 +198,7 @@ impl LibraryItem {
             LibraryItem::AudioEffect(e) => e.label(),
             LibraryItem::Effect(e) => e.label(),
             LibraryItem::Transition(t) => t.label(),
+            LibraryItem::Look(i) => yc_core::grade::looks().get(i).map_or("Look", |l| l.0),
         }
     }
 }
@@ -208,10 +230,19 @@ pub struct App {
     pub dialog: Option<Dialog>,
     pub jobs: Vec<Job>,
     pub deliver: Deliver,
+    /// Kinds of export that are made together, by name.
+    pub ticked: Vec<String>,
     pub scopes: ScopeKind,
     pub proxy: usize,
     pub search: String,
-    pub library_open: bool,
+    pub pool: crate::ui::pool::PoolState,
+    pub previews: crate::previews::Previews,
+    /// Changes when the panels go back to their first sizes.
+    pub layout_turn: u32,
+    /// Scale X and Y go together in the inspector.
+    pub scale_linked: bool,
+    pub pauses: Option<crate::tools::PauseTool>,
+    backed_up: Instant,
     pub inspector_tab: usize,
     pub color: crate::ui::color::ColorState,
     pub comp: crate::ui::composite::CompState,
@@ -356,10 +387,19 @@ impl App {
                 loudness: 0.0,
                 each_clip: false,
             },
+            ticked: Vec::new(),
             scopes: ScopeKind::Parade,
             proxy: 1,
             search: String::new(),
-            library_open: false,
+            pool: Default::default(),
+            previews: crate::previews::Previews::new(Arc::new({
+                let c = ctx.clone();
+                move || c.request_repaint()
+            })),
+            layout_turn: 0,
+            scale_linked: true,
+            pauses: None,
+            backed_up: Instant::now(),
             inspector_tab: 0,
             color: Default::default(),
             comp: Default::default(),
@@ -571,6 +611,7 @@ impl App {
         self.player.set_loop(self.looping);
         let busy = self.player.is_playing() || self.source.as_ref().is_some_and(|s| s.player.is_playing());
         self.thumbs.pause(busy);
+        self.previews.pause(busy);
         self.autosave();
         if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_secs(8)) {
             self.status = None;
@@ -617,6 +658,11 @@ impl App {
             return;
         }
         self.autosaved = (self.doc.revision(), Instant::now());
+        // Every ten minutes of work the state goes among the earlier versions as well.
+        if self.doc.is_modified() && self.backed_up.elapsed() > Duration::from_secs(600) {
+            self.backed_up = Instant::now();
+            self.keep_version();
+        }
         if self.doc.is_modified() {
             let p = self.doc.project().clone();
             std::thread::spawn(move || {
@@ -728,6 +774,8 @@ impl App {
         match self.doc.save(path) {
             Ok(()) => {
                 self.drop_recovery();
+                self.keep_version();
+                self.backed_up = Instant::now();
                 self.prefs.opened(path);
                 self.say(format!("Saved {}", path.display()));
                 if let Some(a) = after {
@@ -913,13 +961,28 @@ impl App {
     }
 
     fn relink(&mut self, id: Id, new: MediaItem) {
+        self.relink_all(vec![(id, new)]);
+    }
+
+    /// Gives media new files. What the user noted about them stays.
+    pub fn relink_all(&mut self, list: Vec<(Id, MediaItem)>) {
         self.edit_project("Relink Media", |p| {
-            let i = p.media.iter().position(|m| m.id == id).ok_or(EditError::NoSuchClip)?;
-            let old = &p.media[i];
-            if old.kind != new.kind || (old.has_audio && !new.has_audio) {
-                return Err(EditError::NotContinuous);
+            for (id, new) in list {
+                let i = p.media.iter().position(|m| m.id == id).ok_or(EditError::NoSuchClip)?;
+                let old = &p.media[i];
+                if old.kind != new.kind || (old.has_audio && !new.has_audio) {
+                    return Err(EditError::NotContinuous);
+                }
+                p.media[i] = Arc::new(MediaItem {
+                    id,
+                    bin: old.bin.clone(),
+                    notes: old.notes.clone(),
+                    rating: old.rating,
+                    color: old.color,
+                    markers: old.markers.clone(),
+                    ..new
+                });
             }
-            p.media[i] = Arc::new(MediaItem { id, bin: old.bin.clone(), ..new });
             Ok(())
         });
         self.offline.clear();
@@ -1087,9 +1150,36 @@ impl App {
         let t = p.timeline_mut();
         if t.duration() == 0 && m.kind == MediaKind::Video {
             t.fps = m.fps;
-            (t.width, t.height) = ((m.width.max(16) + 1) & !1, (m.height.max(16) + 1) & !1);
+            // A shape that was chosen for the empty film stays.
+            if ![(1080, 1920), (1080, 1080), (1080, 1350)].contains(&(t.width, t.height)) {
+                (t.width, t.height) = ((m.width.max(16) + 1) & !1, (m.height.max(16) + 1) & !1);
+            }
             t.start_timecode = 3600 * t.fps.timecode_base();
         }
+    }
+
+    /// Exchanges the chosen clip, and what is linked to it, with its neighbour.
+    pub fn swap(&mut self, next: bool) {
+        let ids = self.with_links(&self.selected());
+        let name = if next { "Swap with Next" } else { "Swap with Previous" };
+        self.edit(name, |t| {
+            if ids.is_empty() {
+                return Err(EditError::NothingSelected);
+            }
+            ids.iter().try_for_each(|i| t.swap_with(*i, next))
+        });
+    }
+
+    pub fn go_page(&mut self, page: Page) {
+        self.page = page;
+        self.viewer = Viewer::Timeline;
+    }
+
+    pub fn reset_layout(&mut self) {
+        let shelf = self.prefs.layout.shelf;
+        self.prefs.layout = crate::prefs::Layout { shelf, ..Default::default() };
+        self.layout_turn += 1;
+        self.keyframes.open = false;
     }
 
     pub fn still_frames(&self, p: &Project) -> i64 {
@@ -1170,6 +1260,10 @@ impl App {
                 let ids = self.selected();
                 self.add_audio_effect(&ids, kind);
             }
+            LibraryItem::Look(i) => match crate::ui::color::clip_of(self) {
+                Some(c) => self.add_look(&[c.id], i),
+                None => self.complain("Select a clip first"),
+            },
             _ => {
                 let at = self.playhead();
                 self.place_generator(item, None, at);
@@ -1194,6 +1288,16 @@ impl App {
         });
         self.pick = Pick::Clips(ids);
         self.inspector_tab = 2;
+    }
+
+    /// Puts a finished look on clips, as a node of its own after what is there.
+    pub fn add_look(&mut self, ids: &[Id], look: usize) {
+        let Some((name, g)) = yc_core::grade::looks().into_iter().nth(look) else { return };
+        crate::ui::inspector::change(self, &format!("Look {name}"), ids, false, |c| {
+            let x = &mut c.grade;
+            let id = x.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+            x.nodes.push(GradeNode { id, label: name.into(), ..g.nodes[0].clone() });
+        });
     }
 
     pub fn add_audio_effect(&mut self, ids: &[Id], kind: AudioFxKind) {
@@ -1776,6 +1880,20 @@ impl App {
         for (name, range) in parts {
             self.export_one(&p, &name, range);
         }
+    }
+
+    /// Exports the same film as several kinds, one after the other. The settings at the right
+    /// stay as they are.
+    pub fn export_kinds(&mut self, kinds: &[crate::ui::deliver::Kept]) {
+        let d = &self.deliver;
+        let old = (d.name.clone(), d.format, d.quality, d.height, d.bitrate, d.loudness);
+        for k in kinds {
+            k.put(self);
+            self.deliver.name = format!("{} - {}", old.0, k.name);
+            self.start_export();
+        }
+        let d = &mut self.deliver;
+        (d.name, d.format, d.quality, d.height, d.bitrate, d.loudness) = old;
     }
 
     fn export_one(&mut self, p: &Arc<Project>, name: &str, range: (i64, i64)) {

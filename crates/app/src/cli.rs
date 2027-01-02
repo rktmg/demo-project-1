@@ -158,7 +158,8 @@ fn export(args: &[String]) -> Result<(), String> {
 }
 
 /// `screenshot PROJECT OUT.png [--page edit] [--at FRAME] [--size WxH] [--select CLIP]
-/// [--node NODE] [--show NODE] [--run COMMAND] [--look LOOK] [--language en]`: opens the real window, waits for it
+/// [--node NODE] [--show NODE] [--run COMMAND] [--look LOOK] [--language en] [--shelf titles]
+/// [--tab N]`: opens the real window, waits for it
 /// to settle and saves a picture of it. For documentation and checks.
 pub struct Shot {
     out: PathBuf,
@@ -173,13 +174,16 @@ pub struct Shot {
     commands: Vec<String>,
     look: Option<String>,
     language: Option<String>,
+    /// What the browser shows, and the tab of the inspector.
+    shelf: Option<String>,
+    tab: Option<usize>,
     pub size: [f32; 2],
     frames: u32,
 }
 
 impl Shot {
     fn parse(args: &[String]) -> Result<Start, String> {
-        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, node: None, show: None, commands: Vec::new(), look: None, language: None, size: [1600.0, 900.0], frames: 0 };
+        let mut s = Shot { out: PathBuf::new(), page: Page::Edit, at: 0, select: None, source: None, node: None, show: None, commands: Vec::new(), look: None, language: None, shelf: None, tab: None, size: [1600.0, 900.0], frames: 0 };
         let (mut files, mut it) = (Vec::new(), args.iter());
         while let Some(a) = it.next() {
             let mut value = || it.next().ok_or(format!("{a} needs a value"));
@@ -195,6 +199,8 @@ impl Shot {
                 "--run" => s.commands.push(value()?.clone()),
                 "--look" => s.look = Some(value()?.to_lowercase()),
                 "--language" => s.language = Some(value()?.to_lowercase()),
+                "--shelf" => s.shelf = Some(value()?.to_lowercase()),
+                "--tab" => s.tab = value()?.parse().ok(),
                 "--source" => s.source = value()?.parse().ok(),
                 "--size" => {
                     let v = value()?;
@@ -242,6 +248,12 @@ impl Shot {
                     }
                 }
                 app.status = None;
+                if let Some(l) = &self.shelf {
+                    if let Some(k) = crate::prefs::Shelf::ALL.iter().find(|k| k.label().to_lowercase() == *l) {
+                        app.prefs.layout.shelf = *k;
+                    }
+                }
+                app.inspector_tab = self.tab.unwrap_or(app.inspector_tab);
             }
             // The page has met its clip by now.
             8 => {
@@ -257,7 +269,8 @@ impl Shot {
                 "curves" => app.keyframes.curves = true,
                 c => app.run(c),
             }),
-            // Pictures, waveforms and thumbnails are ready by then.
+            // Pictures, waveforms and thumbnails are ready by then; analyses may take longer.
+            140 if app.jobs.iter().any(|j| j.is_running()) => self.frames = 100,
             140 => {
                 let out = self.out.clone();
                 ctx.request_screenshot(move |img| {

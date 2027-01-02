@@ -183,7 +183,7 @@ fn show(app: &mut App, ui: &mut Ui) {
 }
 
 fn head(app: &mut App, ui: &mut Ui, n: Option<&CompNode>) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::BAR), Sense::hover());
     ui.painter().rect_filled(r, 0.0, th().header);
     let title = n.map_or(tr("Nodes").to_string(), |n| if n.kind == NodeKind::MediaOut { tr("Result").into() } else { tr(&n.name).into() });
     label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, &title, 13.0, th().bright);

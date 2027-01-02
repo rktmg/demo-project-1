@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 use crate::prefs::Look;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::Arc;
 
 /// The colours of a look.
@@ -42,11 +42,12 @@ const fn rgb(v: u32) -> Color32 {
 impl Theme {
     pub fn new(look: Look, accent: [u8; 3]) -> Self {
         // Back, panel, header, field, hover, button, line, text, dim, bright.
+        // Each look is one hue in even steps of lightness, so panels part without hard lines.
         let c: [u32; 10] = match look {
-            Look::Slate => [0x141519, 0x1d1e24, 0x23252c, 0x16171c, 0x30333d, 0x2c2f38, 0x0d0e11, 0xced1d9, 0x878c99, 0xf2f3f7],
-            Look::Graphite => [0x1b1b1b, 0x262626, 0x2e2e2e, 0x1e1e1e, 0x3b3b3b, 0x373737, 0x121212, 0xd2d2d2, 0x8e8e8e, 0xf5f5f5],
-            Look::Midnight => [0x070b16, 0x0e1424, 0x141c30, 0x0a101e, 0x203050, 0x1a2640, 0x04070e, 0xc6d2e8, 0x7787a6, 0xf0f5ff],
-            Look::Light => [0xd3d6dc, 0xe9ebef, 0xdde0e6, 0xfafbfc, 0xc8cdd8, 0xcfd3dc, 0xb4b9c4, 0x2b2f38, 0x666c7a, 0x0e1016],
+            Look::Graphite => [0x0f1012, 0x191a1d, 0x202226, 0x111214, 0x31343a, 0x292b30, 0x08090a, 0xcdd0d6, 0x8b9099, 0xf4f5f7],
+            Look::Slate => [0x10131a, 0x1a1e27, 0x212632, 0x11151d, 0x323949, 0x2a303d, 0x090b10, 0xccd2dd, 0x8891a3, 0xf2f5fa],
+            Look::Midnight => [0x060a14, 0x0d1322, 0x131b2e, 0x080d19, 0x21304e, 0x19243c, 0x03060c, 0xc4d0e6, 0x7a8aaa, 0xeff4ff],
+            Look::Light => [0xd5d8dd, 0xf0f1f4, 0xe4e6ea, 0xffffff, 0xced3db, 0xd9dde3, 0xbcc1ca, 0x2a2e36, 0x626978, 0x0c0e13],
         };
         let light = look == Look::Light;
         let c = c.map(rgb);
@@ -66,16 +67,16 @@ impl Theme {
             bright: c[9],
             accent,
             accent_dark,
-            playhead: rgb(0xff5c48),
-            selected: if light { rgb(0xd97800) } else { rgb(0xffb042) },
+            playhead: rgb(0xff5a46),
+            selected: if light { rgb(0xc77400) } else { rgb(0xf7b53c) },
             danger: rgb(0xe25450),
             good: if light { rgb(0x2f9a5c) } else { rgb(0x4ebe78) },
-            clip_video: clip(0x38629c),
-            clip_audio: clip(0x2f7858),
-            clip_title: clip(0x845c98),
-            clip_solid: clip(0x626878),
-            clip_adjust: clip(0x94703a),
-            clip_nested: clip(0x467684),
+            clip_video: clip(0x35618f),
+            clip_audio: clip(0x2c6e5c),
+            clip_title: clip(0x77568f),
+            clip_solid: clip(0x585f6e),
+            clip_adjust: clip(0x8a6a37),
+            clip_nested: clip(0x3d6f7e),
             clip_offline: clip(0x8e2a2e),
             light,
         }
@@ -98,7 +99,7 @@ static NOW: AtomicPtr<Theme> = AtomicPtr::new(std::ptr::null_mut());
 pub fn th() -> &'static Theme {
     let p = NOW.load(Ordering::Acquire);
     if p.is_null() {
-        choose(Look::Slate, [74, 146, 255]);
+        choose(Look::Graphite, ACCENT);
         return th();
     }
     // Looks are never freed: they are small, and pieces of the interface may still hold one.
@@ -107,6 +108,40 @@ pub fn th() -> &'static Theme {
 
 pub fn choose(look: Look, accent: [u8; 3]) {
     NOW.store(Box::leak(Box::new(Theme::new(look, accent))), Ordering::Release);
+}
+
+/// The blue of ice in the shade: what is active or chosen. The orange-red of the playhead and the
+/// marigold of the selection are the other two colours with a meaning of their own.
+pub const ACCENT: [u8; 3] = [82, 153, 240];
+
+/// Sizes the whole interface shares.
+pub mod size {
+    /// Corners of controls, and of cards and windows.
+    pub const ROUND: f32 = 5.0;
+    pub const ROUND_CARD: f32 = 6.0;
+    /// Bars over panels.
+    pub const BAR: f32 = 34.0;
+    /// One line of a list and one row of settings.
+    pub const LINE: f32 = 26.0;
+    pub const ROW: f32 = 22.0;
+    /// From the edge of a panel to what is in it.
+    pub const EDGE: f32 = 12.0;
+}
+
+static HEAVY: AtomicBool = AtomicBool::new(false);
+
+/// The heavier cut of the interface's typeface, for headings and names.
+pub fn heavy(size: f32) -> FontId {
+    // Asking for a family before the toolkit has read it is an error there.
+    if HEAVY.load(Ordering::Relaxed) { FontId::new(size, FontFamily::Name("heavy".into())) } else { FontId::proportional(size) }
+}
+
+/// Once per window picture: fonts that were handed over arrive with the next one.
+pub fn meet_fonts(ctx: &egui::Context) {
+    if !HEAVY.load(Ordering::Relaxed) && ctx.fonts(|f| f.families().contains(&FontFamily::Name("heavy".into()))) {
+        HEAVY.store(true, Ordering::Relaxed);
+        apply(ctx);
+    }
 }
 
 pub const MARKER_COLORS: [[u8; 3]; 6] =
@@ -118,18 +153,20 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(if t.light { egui::Theme::Light } else { egui::Theme::Dark });
     ctx.all_styles_mut(|s| {
         s.text_styles = [
-            (TextStyle::Small, 10.5),
-            (TextStyle::Body, 12.5),
-            (TextStyle::Button, 12.5),
-            (TextStyle::Heading, 15.0),
+            (TextStyle::Small, FontId::proportional(11.0)),
+            (TextStyle::Body, FontId::proportional(12.5)),
+            (TextStyle::Button, FontId::proportional(12.5)),
+            (TextStyle::Heading, heavy(16.0)),
+            (TextStyle::Monospace, FontId::monospace(12.0)),
         ]
-        .into_iter()
-        .map(|(t, size)| (t, FontId::new(size, FontFamily::Proportional)))
-        .chain([(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace))])
-        .collect();
-        s.spacing.item_spacing = egui::vec2(6.0, 5.0);
-        s.spacing.button_padding = egui::vec2(8.0, 3.0);
-        s.spacing.interact_size.y = 20.0;
+        .into();
+        s.spacing.item_spacing = egui::vec2(6.0, 6.0);
+        s.spacing.button_padding = egui::vec2(10.0, 4.0);
+        s.spacing.interact_size.y = 24.0;
+        s.spacing.menu_margin = egui::Margin::same(6);
+        s.spacing.window_margin = egui::Margin::same(18);
+        s.spacing.combo_width = 90.0;
+        s.spacing.scroll = egui::style::ScrollStyle { bar_width: 7.0, floating: true, ..egui::style::ScrollStyle::thin() };
         s.interaction.selectable_labels = false;
         let v = &mut s.visuals;
         *v = if t.light { egui::Visuals::light() } else { egui::Visuals::dark() };
@@ -137,11 +174,16 @@ pub fn apply(ctx: &egui::Context) {
         v.window_fill = t.header;
         v.extreme_bg_color = t.field;
         v.faint_bg_color = t.header;
-        v.window_stroke = Stroke::new(1.0, t.gray(70));
+        v.window_stroke = Stroke::new(1.0, t.gray(62));
+        v.window_corner_radius = CornerRadius::same(10);
+        v.menu_corner_radius = CornerRadius::same(8);
+        v.window_shadow = egui::Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(140) };
+        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(120) };
+        v.button_frame = true;
         v.selection.bg_fill = t.accent_dark;
         v.selection.stroke = Stroke::new(1.0, t.bright);
         v.hyperlink_color = t.accent;
-        let r = CornerRadius::same(4);
+        let r = CornerRadius::same(size::ROUND as u8);
         for (w, fill, text) in [
             (&mut v.widgets.noninteractive, t.panel, t.text),
             (&mut v.widgets.inactive, t.button, t.text),
@@ -156,6 +198,8 @@ pub fn apply(ctx: &egui::Context) {
             w.corner_radius = r;
             w.expansion = 0.0;
         }
+        // Empty boxes and the rails of sliders have to be seen on every panel.
+        v.widgets.inactive.bg_fill = t.gray(66);
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.line);
     });
 }
@@ -211,5 +255,22 @@ pub fn load_fonts(ctx: &egui::Context, db: &fontdb::Database) {
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         fonts.families.entry(family).or_default().push("own devanagari".into());
     }
+    // The heavier cut of the first family that has one; without one the usual letters serve.
+    let mut names = Vec::new();
+    for f in ["Inter", "SF Pro Text", "Segoe UI", "Noto Sans", "Helvetica Neue"] {
+        let q = fontdb::Query { families: &[fontdb::Family::Name(f)], weight: fontdb::Weight::SEMIBOLD, ..Default::default() };
+        let Some(id) = db.query(&q).filter(|id| db.face(*id).is_some_and(|f| f.weight.0 >= 500)) else { continue };
+        if let Some(data) = db.with_face_data(id, |d, index| {
+            let mut f = egui::FontData::from_owned(d.to_vec());
+            f.index = index;
+            f
+        }) {
+            fonts.font_data.insert("ui heavy".into(), Arc::new(data));
+            names.push("ui heavy".to_string());
+        }
+        break;
+    }
+    names.extend(fonts.families[&FontFamily::Proportional].clone());
+    fonts.families.insert(FontFamily::Name("heavy".into()), names);
     ctx.set_fonts(fonts);
 }

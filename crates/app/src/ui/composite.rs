@@ -377,10 +377,7 @@ pub fn finder(app: &mut App, ctx: &egui::Context) {
 
 /// The bar above the node editor: what is used most.
 pub fn toolbar(app: &mut App, ui: &mut Ui) {
-    let bar = egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(6, 2));
-    bar.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.set_min_width(ui.available_width());
+    bar(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             if icon_button(ui, Icon::Plus, false, "All nodes (Shift+Space)").clicked() {
                 let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(ui.max_rect().min);
@@ -426,7 +423,6 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
                     }
                 });
             });
-        });
     });
 }
 
@@ -434,7 +430,8 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
 pub fn library(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Nodes", |_| {});
     egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
-        ui.add(egui::TextEdit::singleline(&mut app.comp.search).hint_text(tr("Search")).desired_width(f32::INFINITY)).named("Search nodes");
+        let w = ui.available_width();
+        search(ui, &mut app.comp.search, "Search", w).named("Search nodes");
         let need = app.comp.search.to_lowercase();
         let all: Vec<_> = kinds().into_iter().filter(|k| k.1.label().to_lowercase().contains(&need) || tr(k.1.label()).to_lowercase().contains(&need)).collect();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -442,7 +439,7 @@ pub fn library(app: &mut App, ui: &mut Ui) {
             while i < all.len() {
                 let group = all[i].0;
                 let end = i + all[i..].iter().take_while(|k| k.0 == group).count();
-                section(ui, group, |ui| {
+                ui.push_id(i, |ui| section(ui, group, |ui| {
                     for (_, k) in &all[i..end] {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click_and_drag());
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Add {}", k.label())));
@@ -457,7 +454,7 @@ pub fn library(app: &mut App, ui: &mut Ui) {
                         }
                         resp.dnd_set_drag_payload(*k);
                     }
-                });
+                }));
                 i = end;
             }
         });
@@ -469,10 +466,7 @@ pub fn inspector(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Inspector", |_| {});
     let Some(clip) = subject(app) else { return };
     let comp = comp_of(&clip);
-    let hint = |ui: &mut Ui, text: &str| {
-        ui.add_space(40.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new(tr(text)).color(th().dim)));
-    };
+    let hint = |ui: &mut Ui, text: &str| empty(ui, Icon::Node, text, "");
     let node = match app.comp.picked.as_slice() {
         [] => return hint(ui, "Select a node to see its settings"),
         [one] => comp.node(*one).cloned(),

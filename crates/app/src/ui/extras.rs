@@ -92,7 +92,7 @@ pub fn speed(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>, sound: bool) {
 
 /// A slow move over the picture, set with two frames.
 pub fn zoom_move(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
-    section(ui, "Dynamic Zoom", |ui| {
+    section_with(ui, "Dynamic Zoom", clip.zoom_move.is_some(), |_| (), |ui| {
         if let Some(on) = switch(ui, "On", clip.zoom_move.is_some()) {
             change(app, "Dynamic Zoom", ids, false, |c| c.zoom_move = on.then(ZoomMove::default));
         }
@@ -168,7 +168,7 @@ pub fn stabilize(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>) {
         return;
     }
     let ids = [clip.id];
-    section(ui, "Stabilization", |ui| {
+    section_with(ui, "Stabilization", clip.stabilize.is_some(), |_| (), |ui| {
         ui.horizontal(|ui| {
             if ui.button(tr(if clip.stabilize.is_some() { "Measure Again" } else { "Stabilize" })).clicked() {
                 app.pick = Pick::Clips(app.with_links(&ids));
@@ -263,7 +263,7 @@ pub fn caption(app: &mut App, ui: &mut Ui, track: TrackRef, clip: &Arc<Clip>) {
     settle(app, ui);
 }
 
-fn list(app: &mut App, ui: &mut Ui, track: TrackRef, now: Id) {
+pub fn list(app: &mut App, ui: &mut Ui, track: TrackRef, now: Id) {
     let Some(x) = app.t().track(track).cloned() else { return };
     let find_id = egui::Id::unique("find-caption");
     let mut find: String = ui.data(|d| d.get_temp(find_id)).unwrap_or_default();

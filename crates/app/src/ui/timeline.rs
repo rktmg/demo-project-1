@@ -171,20 +171,48 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     scroll_bar(app, ui, Rect::from_min_max(pos2(area.left(), area.bottom()), full.max), &t);
 }
 
+fn rule(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
+    ui.painter().vline(r.center().x, r.y_range().shrink(2.0), Stroke::new(1.0, th().gray(58)));
+}
+
+/// A button for a command, as good as the command is at the moment.
+fn act(app: &mut App, ui: &mut Ui, id: &str, icon: Icon, tip: &str) {
+    let Some(c) = crate::commands::find(id) else { return };
+    let keys = app.keymap.shown(id);
+    let tip = if keys.is_empty() { tr(tip).to_string() } else { format!("{} ({keys})", tr(tip)) };
+    if ui.add_enabled_ui((c.on)(app), |ui| icon_button(ui, icon, false, &tip)).inner.clicked() {
+        (c.run)(app);
+    }
+}
+
 fn toolbar(app: &mut App, ui: &mut Ui) {
-    egui::Frame::new().fill(th().header).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
-            for (tool, icon, tip) in [
-                (Tool::Select, Icon::Arrow, "Selection tool (A)"),
-                (Tool::Trim, Icon::Trim, "Trim tool (T): ripple, roll, slip and slide"),
-                (Tool::Blade, Icon::Blade, "Blade tool (B)"),
-            ] {
-                if icon_button(ui, icon, app.tool == tool, tip).clicked() {
-                    app.tool = tool;
-                }
+    // What is used least goes first when the window is narrow.
+    let room = ui.available_width();
+    bar(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        super::top::step_button(app, ui, "undo", Icon::Undo);
+        super::top::step_button(app, ui, "redo", Icon::Redo);
+        rule(ui);
+        for (tool, icon, tip) in [
+            (Tool::Select, Icon::Arrow, "Selection tool (A)"),
+            (Tool::Trim, Icon::Trim, "Trim tool (T): ripple, roll, slip and slide"),
+            (Tool::Blade, Icon::Blade, "Blade tool (B)"),
+        ] {
+            if icon_button(ui, icon, app.tool == tool, tip).clicked() {
+                app.tool = tool;
             }
-            ui.separator();
+        }
+        rule(ui);
+        act(app, ui, "split", Icon::Split, "Split at the playhead");
+        act(app, ui, "ripple-delete", Icon::Trash, "Delete and close the gap");
+        if room > 820.0 {
+            act(app, ui, "speed", Icon::Gauge, "Change the speed");
+            act(app, ui, "freeze", Icon::Freeze, "Freeze the picture");
+            act(app, ui, "transition", Icon::Dissolve, "Cross dissolve at the nearest cut");
+        }
+        rule(ui);
+        if room > 940.0 {
             for (mode, icon, tip) in [
                 (SourceEdit::Insert, Icon::Insert, "Insert (F9)"),
                 (SourceEdit::Overwrite, Icon::Overwrite, "Overwrite (F10)"),
@@ -194,43 +222,65 @@ fn toolbar(app: &mut App, ui: &mut Ui) {
                     app.source_edit(mode);
                 }
             }
-            ui.separator();
-            if icon_button(ui, Icon::Magnet, app.snapping, "Snapping (N)").clicked() {
-                app.snapping = !app.snapping;
+            rule(ui);
+        }
+        act(app, ui, "marker", Icon::Marker, "Marker");
+        if icon_button(ui, Icon::Magnet, app.snapping, "Snapping (N)").clicked() {
+            app.snapping = !app.snapping;
+        }
+        if icon_button(ui, Icon::Link, app.linked, "Linked selection (Ctrl+Shift+L)").clicked() {
+            app.linked = !app.linked;
+        }
+        if icon_button(ui, Icon::Loop, app.looping, "Loop (Ctrl+/)").clicked() {
+            app.looping = !app.looping;
+        }
+        if !app.trail.is_empty() {
+            rule(ui);
+            let p = app.doc.project().clone();
+            let names: Vec<String> = app.trail.iter().filter_map(|t| p.timeline_by_id(t.0)).map(|t| t.name.clone()).collect();
+            if labelled(ui, Icon::Prev, &names.join(" › "), "Back to the Timeline Above").clicked() {
+                app.leave_nested();
             }
-            if icon_button(ui, Icon::Link, app.linked, "Linked selection (Ctrl+Shift+L)").clicked() {
-                app.linked = !app.linked;
+            ui.label(egui::RichText::new(&p.timeline().name).font(heavy(12.5)).color(th().bright));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_button(ui, Icon::Plus, false, "Zoom in (Ctrl+=)").clicked() {
+                app.zoom_by(1.5, None);
             }
-            if icon_button(ui, Icon::Loop, app.looping, "Loop (Ctrl+/)").clicked() {
-                app.looping = !app.looping;
+            let mut z = app.view.zoom.ln();
+            ui.spacing_mut().slider_width = if room > 900.0 { 110.0 } else { 60.0 };
+            let s = ui.add(egui::Slider::new(&mut z, 0.01f64.ln()..=48f64.ln()).show_value(false)).named("Zoom");
+            if s.changed() {
+                app.zoom_by(z.exp() / app.view.zoom, None);
             }
-            if icon_button(ui, Icon::Marker, false, "Marker (M)").clicked() {
-                app.toggle_marker();
+            if icon_button(ui, Icon::Minus, false, "Zoom out (Ctrl+−)").clicked() {
+                app.zoom_by(1.0 / 1.5, None);
             }
-            if !app.trail.is_empty() {
+            if icon_button(ui, Icon::Fit, false, "Zoom to fit (Shift+Z)").clicked() {
+                app.zoom_fit();
+            }
+            rule(ui);
+            if matches!(app.page, Page::Edit) && icon_button(ui, Icon::Overview, app.prefs.layout.overview, "Show the whole timeline above the tracks").clicked() {
+                app.prefs.layout.overview = !app.prefs.layout.overview;
+            }
+            if !matches!(app.page, Page::Audio) && icon_button(ui, Icon::Curve, app.keyframes.open, "Keyframes and curves (Ctrl+Shift+K)").clicked() {
+                app.run("keyframes");
+            }
+            let b = icon_button(ui, Icon::List, false, "Tracks");
+            egui::Popup::menu(&b).show(|ui| {
+                super::top::entries(app, ui, &["add-video-track", "add-audio-track", "add-subtitle-track", "-", "delete-empty-tracks"]);
                 ui.separator();
-                let p = app.doc.project().clone();
-                let names: Vec<String> = app.trail.iter().filter_map(|t| p.timeline_by_id(t.0)).map(|t| t.name.clone()).collect();
-                if ui.button(format!("‹ {}", names.join(" › "))).on_hover_text(tr("Back to the Timeline Above")).clicked() {
-                    app.leave_nested();
-                }
-                ui.label(egui::RichText::new(format!("› {}", p.timeline().name)).color(th().bright));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Plus, false, "Zoom in (Ctrl+=)").clicked() {
-                    app.zoom_by(1.5, None);
-                }
-                let mut z = app.view.zoom.ln();
-                ui.spacing_mut().slider_width = 110.0;
-                let s = ui.add(egui::Slider::new(&mut z, 0.01f64.ln()..=48f64.ln()).show_value(false)).named("Zoom");
-                if s.changed() {
-                    app.zoom_by(z.exp() / app.view.zoom, None);
-                }
-                if icon_button(ui, Icon::Minus, false, "Zoom out (Ctrl+−)").clicked() {
-                    app.zoom_by(1.0 / 1.5, None);
-                }
-                if icon_button(ui, Icon::Fit, false, "Zoom to fit (Shift+Z)").clicked() {
-                    app.zoom_fit();
+                ui.label(egui::RichText::new(tr("Height of the tracks")).color(th().dim).small());
+                for (name, k) in [("Low", 0.6), ("Usual", 1.0), ("High", 1.7)] {
+                    if ui.button(tr(name)).clicked() {
+                        app.edit("Track Heights", |t| {
+                            for (v, h) in [(&mut t.video, VIDEO_H), (&mut t.audio, AUDIO_H)] {
+                                v.iter_mut().for_each(|x| x.height = if k == 1.0 { 0.0 } else { (h * k).round() });
+                            }
+                            Ok(())
+                        });
+                        ui.close();
+                    }
                 }
             });
         });
@@ -1000,6 +1050,16 @@ fn draw_tracks(app: &mut App, ui: &Ui, geo: &Geo, layout: &Rows, t: &Timeline) {
                 p.circle(pos2(geo.x(k.frame as f64), volume_y(*rect, k.value)), 3.6, color, Stroke::new(1.0, th().line));
             }
         }
+        if let Some(tool) = &app.pauses {
+            for (id, cuts) in tool.cuts(t) {
+                if track.clips.iter().any(|c| c.id == id) {
+                    for (a, b) in cuts {
+                        let cut = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x(b as f64), rect.y_range());
+                        p.rect_filled(cut, 0.0, th().danger.gamma_multiply(0.5));
+                    }
+                }
+            }
+        }
         if let Some((_, a, b)) = app.recording_span().filter(|s| s.0 == track.id) {
             let rr = Rect::from_x_y_ranges(geo.x(a as f64)..=geo.x(b as f64), rect.y_range());
             p.rect(rr, 3.0, th().danger.gamma_multiply(0.55), Stroke::new(1.0, th().danger), StrokeKind::Inside);
@@ -1053,7 +1113,7 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     }
     let visible = rect.intersect(geo.area);
     let cp = p.with_clip_rect(visible);
-    cp.rect_filled(rect, 3.0, color);
+    cp.rect_filled(rect, size::ROUND - 1.0, color);
     let band = 16.0f32.min(rect.height());
     let body = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - band));
     if rect.width() > 6.0 && !offline {
@@ -1095,7 +1155,9 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
         if c.speed != 1.0 || c.reverse {
             text = format!("{}{:.0}%  {text}", if c.reverse { "◀ " } else { "" }, c.speed * 100.0);
         }
-        let x = visible.left().max(rect.left()) + 6.0;
+        // The handle of the fade rests where the name of a sound begins.
+        let aside = if r.kind == TrackKind::Audio && (on || hover) && visible.left() <= rect.left() { 22.0 } else { 6.0 };
+        let x = visible.left().max(rect.left()) + aside;
         let g = fit_text(&cp, &text, FontId::proportional(11.0), Color32::from_white_alpha(if c.enabled { 225 } else { 120 }), rect.right() - x - 6.0);
         cp.galley(pos2(x, name_y - g.size().y / 2.0), g, th().text);
     }
@@ -1139,8 +1201,18 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
     if r.kind == TrackKind::Audio && rect.width() > 18.0 {
         volume_line(&cp, geo, c, rect);
     }
+    let mut last = f32::MIN;
     for m in &c.markers {
         let x = geo.x((c.start + m.frame) as f64);
+        if m.name == crate::tools::BEAT {
+            // So close together that they would be a wall, they are left out.
+            if x - last > 4.0 {
+                cp.vline(x, rect.top() + 14.0..=rect.bottom() - 2.0, Stroke::new(1.0, Color32::from_rgb(m.color[0], m.color[1], m.color[2]).gamma_multiply(0.55)));
+                cp.circle_filled(pos2(x, rect.bottom() - 4.0), 1.8, Color32::from_rgb(m.color[0], m.color[1], m.color[2]));
+                last = x;
+            }
+            continue;
+        }
         cp.circle_filled(pos2(x, rect.top() + 6.0), 3.5, Color32::from_rgb(m.color[0], m.color[1], m.color[2]));
     }
     if (hover || on) && rect.width() > 40.0 && app.tool == Tool::Select {
@@ -1149,8 +1221,8 @@ fn draw_clip(app: &mut App, p: &Painter, geo: &Geo, t: &Timeline, r: TrackRef, c
             cp.rect(Rect::from_center_size(pos2(x, rect.top() + 5.0), vec2(7.0, 7.0)), 1.5, th().bright, Stroke::new(1.0, th().line), StrokeKind::Outside);
         }
     }
-    let edge = if on { Stroke::new(2.0, th().selected) } else { Stroke::new(1.0, Color32::from_black_alpha(150)) };
-    cp.rect_stroke(rect, 3.0, edge, StrokeKind::Inside);
+    let edge = if on { Stroke::new(2.0, th().selected) } else if hover { Stroke::new(1.0, Color32::from_white_alpha(110)) } else { Stroke::new(1.0, Color32::from_black_alpha(150)) };
+    cp.rect_stroke(rect, size::ROUND - 1.0, edge, StrokeKind::Inside);
 }
 
 fn filmstrip(app: &mut App, p: &Painter, t: &Timeline, c: &Clip, m: &MediaItem, body: Rect, visible: Rect) {
@@ -1385,7 +1457,7 @@ fn overlay(app: &mut App, ui: &Ui, geo: &Geo, t: &Timeline) {
 fn corner(app: &mut App, ui: &mut Ui, r: Rect, t: &Timeline) {
     ui.painter().rect_filled(r, 0.0, th().panel);
     let tc = t.timecode(app.playhead());
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, tc, FontId::monospace(16.0), th().bright);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, tc, FontId::monospace(15.0), th().accent.lerp_to_gamma(th().bright, 0.45));
 }
 
 fn headers(app: &mut App, ui: &mut Ui, r: Rect, layout: &Rows, t: &Timeline) {
@@ -1632,6 +1704,15 @@ fn drops(app: &mut App, ui: &mut Ui, resp: &Response, geo: &Geo, layout: &Rows, 
                 ghost(r, c.start, c.duration, kind.label());
                 if released {
                     app.add_effect(&[c.id], *kind);
+                }
+            }
+        }
+        Payload::Library(LibraryItem::Look(i)) => {
+            let target = layout.at(p.y).and_then(|r| Some((r, t.track(r)?.clip_at(f as i64)?.clone())));
+            if let Some((r, c)) = target.filter(|x| x.0.kind == TrackKind::Video && !row_locked(x.0)) {
+                ghost(r, c.start, c.duration, LibraryItem::Look(*i).label());
+                if released {
+                    app.add_look(&[c.id], *i);
                 }
             }
         }

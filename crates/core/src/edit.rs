@@ -600,6 +600,41 @@ impl Timeline {
         Ok(())
     }
 
+    /// Takes stretches out of clips: every stretch is cut free, together with what is linked to
+    /// the clip when `linked`, and deleted. Later clips move up when `ripple`. Returns how many
+    /// frames went.
+    pub fn cut_out(&mut self, cuts: &[(Id, Vec<(i64, i64)>)], linked: bool, ripple: bool) -> EditResult<i64> {
+        let (mut gone, mut frames) = (Vec::new(), 0);
+        for (id, ranges) in cuts {
+            let group = if linked { self.with_linked(&[*id]) } else { vec![*id] };
+            let mut ranges = ranges.clone();
+            ranges.sort_unstable();
+            // From the back, so what is left of the clip keeps its number.
+            for (a, b) in ranges.into_iter().rev() {
+                let c = self.clip(*id).ok_or(EditError::NoSuchClip)?;
+                let (start, end) = (c.start, c.end());
+                let (a, b) = (a.max(start), b.min(end));
+                if a >= b {
+                    continue;
+                }
+                frames += b - a;
+                self.split(&group, b)?;
+                if a == start {
+                    gone.extend(&group);
+                    break;
+                }
+                gone.extend(self.split(&group, a)?);
+            }
+        }
+        if gone.is_empty() {
+            return Ok(0);
+        }
+        gone.sort_unstable();
+        gone.dedup();
+        if ripple { self.ripple_delete(&gone)? } else { self.delete(&gone)? }
+        Ok(frames)
+    }
+
     /// Removes every gap the auto-select tracks have in common.
     pub fn delete_gaps(&mut self) -> EditResult<usize> {
         let tracks = self.command_tracks();

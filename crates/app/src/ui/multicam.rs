@@ -56,7 +56,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let area = ui.available_rect_before_wrap();
     let frame = app.playhead();
     let found = app.multicam_at(frame).and_then(|(id, _)| app.t().clip(id).cloned());
-    let (head, _) = ui.allocate_exact_size(vec2(area.width(), 28.0), Sense::hover());
+    let (head, _) = ui.allocate_exact_size(vec2(area.width(), size::BAR), Sense::hover());
     ui.painter().rect_filled(head, 0.0, th().header);
     label_at(ui.painter(), head.center(), Align2::CENTER_CENTER, tr("Cameras"), 13.0, th().bright);
     let left = Rect::from_min_size(head.min + vec2(6.0, 4.0), vec2(170.0, 20.0));

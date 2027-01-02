@@ -24,15 +24,15 @@ impl Language {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Look {
-    #[default]
     Slate,
+    #[default]
     Graphite,
     Midnight,
     Light,
 }
 
 impl Look {
-    pub const ALL: [Look; 4] = [Look::Slate, Look::Graphite, Look::Midnight, Look::Light];
+    pub const ALL: [Look; 4] = [Look::Graphite, Look::Slate, Look::Midnight, Look::Light];
     pub fn label(self) -> &'static str {
         match self {
             Look::Slate => "Slate",
@@ -63,6 +63,56 @@ impl KeySet {
             KeySet::FinalCut => "Like Final Cut Pro",
             KeySet::Vim => "Vim",
         }
+    }
+}
+
+/// What the browser on the left shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Shelf {
+    #[default]
+    Media,
+    Audio,
+    Titles,
+    Transitions,
+    Effects,
+    Filters,
+    Graphics,
+    Captions,
+}
+
+impl Shelf {
+    pub const ALL: [Shelf; 8] =
+        [Shelf::Media, Shelf::Audio, Shelf::Titles, Shelf::Transitions, Shelf::Effects, Shelf::Filters, Shelf::Graphics, Shelf::Captions];
+    pub fn label(self) -> &'static str {
+        match self {
+            Shelf::Media => "Media",
+            Shelf::Audio => "Audio",
+            Shelf::Titles => "Titles",
+            Shelf::Transitions => "Transitions",
+            Shelf::Effects => "Effects",
+            Shelf::Filters => "Filters",
+            Shelf::Graphics => "Graphics",
+            Shelf::Captions => "Captions",
+        }
+    }
+}
+
+/// How the window is divided. Sizes that were never changed are not in the list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub shelf: Shelf,
+    pub browser: bool,
+    pub inspector: bool,
+    /// The narrow strip with the whole timeline.
+    pub overview: bool,
+    /// Width or height of panels in points, by name.
+    pub sizes: std::collections::BTreeMap<String, f32>,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self { shelf: Shelf::Media, browser: true, inspector: true, overview: false, sizes: Default::default() }
     }
 }
 
@@ -101,14 +151,25 @@ pub struct Prefs {
     pub scrub_sound: bool,
     /// Where plug-ins are looked for besides the usual folders.
     pub plugin_folders: Vec<PathBuf>,
+    pub layout: Layout,
+    /// Things of the library marked with a star, by their keys.
+    pub favorites: Vec<String>,
+    /// Kinds of export the user keeps.
+    pub export_presets: Vec<crate::ui::deliver::Kept>,
+    /// whisper.cpp for captions; empty = look for it.
+    pub speech_program: PathBuf,
+    pub speech_model: PathBuf,
+    pub speech_language: String,
+    /// Earlier versions of saved projects that are kept.
+    pub backups: usize,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
             language: Language::English,
-            look: Look::Slate,
-            accent: [74, 146, 255],
+            look: Look::default(),
+            accent: crate::theme::ACCENT,
             scale: 1.0,
             keys: KeySet::Standard,
             own_keys: Default::default(),
@@ -130,6 +191,13 @@ impl Default for Prefs {
             waveforms: true,
             scrub_sound: true,
             plugin_folders: Vec::new(),
+            layout: Layout::default(),
+            favorites: Vec::new(),
+            export_presets: Vec::new(),
+            speech_program: PathBuf::new(),
+            speech_model: PathBuf::new(),
+            speech_language: "auto".into(),
+            backups: 20,
         }
     }
 }

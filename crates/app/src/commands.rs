@@ -65,6 +65,8 @@ pub static ALL: &[Command] = commands! {
     "project-settings" "Project Settings…" => |a| a.open_settings();
     "shortcuts" "Keyboard Shortcuts" => |a| a.dialog = Some(Dialog::Shortcuts);
     "about" "About" => |a| a.dialog = Some(Dialog::Message(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION")), crate::ui::top::ABOUT.into()));
+    "versions" "Earlier Versions…" [if |a| a.doc.path.is_some()] => |a| a.dialog = Some(Dialog::Versions(a.versions()));
+    "find-missing" "Find Missing Media…" => |a| a.ask_path(|d| d.set_title("Look for missing media in").pick_folder(), |a, p| a.find_missing(p));
     "quit" "Quit" => |a| a.guarded(After::Quit);
     // Edit
     "undo" "Undo" [repeats] => |a| {
@@ -110,6 +112,10 @@ pub static ALL: &[Command] = commands! {
     "replace" "Replace" => |a| a.source_edit(SourceEdit::Replace);
     "place-on-top" "Place on Top" => |a| a.source_edit(SourceEdit::PlaceOnTop);
     "append" "Append at End" => |a| a.source_edit(SourceEdit::Append);
+    "fit-to-fill" "Fit to Fill (In to Out)" => |a| a.source_edit(SourceEdit::FitToFill);
+    "ripple-overwrite" "Ripple Overwrite" => |a| a.source_edit(SourceEdit::RippleOverwrite);
+    "swap-left" "Swap with the Clip Before" [if sel] => |a| a.swap(false);
+    "swap-right" "Swap with the Clip After" [if sel] => |a| a.swap(true);
     "add-video-track" "Add Video Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Video, None)));
     "add-audio-track" "Add Audio Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Audio, None)));
     "add-subtitle-track" "Add Subtitle Track" => |a| _ = a.edit("Add Track", |t| Ok(t.add_track(TrackKind::Subtitle, None)));
@@ -134,7 +140,17 @@ pub static ALL: &[Command] = commands! {
         let ids = a.pool_pick.clone();
         a.make_proxies(&ids);
     };
+    "remove-pauses" "Remove Pauses…" [if |a| a.has_sounds()] => |a| a.find_pauses();
+    "find-beats" "Find the Beat" [if |a| a.has_sounds()] => |a| a.find_beats();
+    "forget-beats" "Remove Beat Markers" [if |a| a.has_beats()] => |a| a.forget_beats();
+    "even-loudness" "Even Out Loudness…" [if |a| a.has_sounds()] => |a| a.dialog = Some(Dialog::Loudness(-16.0));
+    "reframe" "Change Shape (16:9, 9:16…)" => |a| {
+        let t = a.t();
+        let upright = t.width > t.height;
+        a.dialog = Some(Dialog::Reframe { width: if upright { 1080 } else { 1920 }, height: if upright { 1920 } else { 1080 }, fill: true, copy: t.duration() > 0 });
+    };
     // Subtitles and other programs
+    "auto-captions" "Captions from Speech…" [if |a| a.t().duration() > 0] => |a| a.dialog = Some(Dialog::Speech { track: None, translate: false, letters: 42 });
     "caption" "Add Caption" => |a| a.add_caption();
     "split-caption" "Split Caption at Playhead" => |a| a.split_caption();
     "import-subtitles" "Import Subtitles…" => |a| a.import_subtitles_dialog();
@@ -218,6 +234,17 @@ pub static ALL: &[Command] = commands! {
         a.prefs.safe_areas = !a.prefs.safe_areas;
         a.apply_prefs();
     };
+    "browser" "Browser" => |a| a.prefs.layout.browser = !a.prefs.layout.browser;
+    "inspector-panel" "Inspector" => |a| a.prefs.layout.inspector = !a.prefs.layout.inspector;
+    "overview" "Whole Timeline Above the Tracks" => |a| a.prefs.layout.overview = !a.prefs.layout.overview;
+    "reset-layout" "Put All Panels Back" => |a| a.reset_layout();
+    "page-media" "Go to: Large Media Browser" => |a| a.go_page(Page::Media);
+    "page-cut" "Go to: Fast Cutting" => |a| a.go_page(Page::Cut);
+    "page-edit" "Go to: Edit" => |a| a.go_page(Page::Edit);
+    "page-composite" "Go to: Compositing" => |a| a.go_page(Page::Composite);
+    "page-color" "Go to: Color" => |a| a.go_page(Page::Color);
+    "page-audio" "Go to: Audio" => |a| a.go_page(Page::Audio);
+    "page-deliver" "Go to: Export" => |a| a.go_page(Page::Deliver);
     "preferences" "Preferences…" => |a| a.dialog = Some(Dialog::Preferences(0));
     "palette" "Find a Command…" => |a| a.dialog = Some(Dialog::Palette(String::new(), 0));
     "forget-proxies" "Remove Proxies" [if |a| !a.pool_pick.is_empty()] => |a| {
@@ -356,6 +383,13 @@ const STANDARD: &[(&str, &str)] = &[
     ("keyframes", "Ctrl+Shift+K"),
     ("cinema", "P"),
     ("edit-index", "Ctrl+Shift+I"),
+    ("browser", "Ctrl+1"),
+    ("inspector-panel", "Ctrl+4"),
+    ("page-edit", "Shift+4"),
+    ("page-composite", "Shift+5"),
+    ("page-color", "Shift+6"),
+    ("page-audio", "Shift+7"),
+    ("page-deliver", "Shift+8 Ctrl+E"),
     ("preferences", "Ctrl+,"),
     ("palette", "Ctrl+Shift+P"),
     ("node-serial", "Alt+S"),

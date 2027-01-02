@@ -105,9 +105,9 @@ pub fn number_row(app: &mut App, ui: &mut Ui, salt: impl std::hash::Hash + std::
 /// Draws the row of one number of a clip and applies what the user did with it.
 pub fn slot_row(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, slot: Slot, label: &str) {
     let (Some(b), Some(a)) = (slot.bounds(clip), slot.get(clip)) else { return };
-    // Zoom X and Y belong together until one of them is changed with Alt.
+    // Scale X and Y belong together until the chain is opened or Alt is held.
     let twin = match slot {
-        Slot::Param(ParamId::ZoomX) if !ui.input(|i| i.modifiers.alt) => Some(Slot::Param(ParamId::ZoomY)),
+        Slot::Param(ParamId::ZoomX) if app.scale_linked && !ui.input(|i| i.modifiers.alt) => Some(Slot::Param(ParamId::ZoomY)),
         _ => None,
     };
     let playhead = app.playhead();
@@ -193,67 +193,221 @@ fn param(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Clip, id: ParamId, label
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    panel_title(ui, "Inspector", |_| {});
     if let Pick::Transition { clip, edge } = app.pick.clone() {
+        panel_title(ui, "Transition", |_| {});
         return transition(app, ui, clip, edge);
     }
     let Some((track, clip)) = app.primary() else {
-        ui.add_space(40.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Select a clip to see its settings")).color(th().dim)));
-        return;
+        panel_title(ui, "Inspector", |_| {});
+        return film(app, ui);
     };
     let ids = app.selected();
+    head(app, ui, track, &clip, ids.len());
+    if track.kind == TrackKind::Subtitle {
+        body(ui, |ui| super::extras::caption(app, ui, track, &clip));
+        return;
+    }
     let of = |k: TrackKind| -> Vec<Id> {
         ids.iter().copied().filter(|i| app.t().find(*i).is_some_and(|f| f.0.kind == k)).collect()
     };
-    if track.kind == TrackKind::Subtitle {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| super::extras::caption(app, ui, track, &clip));
-        });
-        return;
-    }
     let (video, audio) = (of(TrackKind::Video), of(TrackKind::Audio));
     let sound = audio.first().and_then(|i| app.t().clip(*i)).cloned();
-    egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-        let more = if ids.len() > 2 { format!("  (+{})", ids.len() - 1) } else { String::new() };
-        ui.add(egui::Label::new(RichText::new(format!("{}{more}", clip.name)).strong().color(th().bright)).truncate());
-        let t = app.t();
-        let speed = if clip.speed != 1.0 || clip.reverse {
-            format!("   {}{:.0} %", if clip.reverse { "−" } else { "" }, clip.speed * 100.0)
-        } else {
-            String::new()
-        };
-        let text = format!("{}   {}{speed}", track.label(), timecode(clip.duration, t.fps));
-        ui.label(RichText::new(text).color(th().dim).small());
-        let mut tabs = Vec::new();
-        if !video.is_empty() {
-            tabs.push((0, if matches!(clip.kind, ClipKind::Title(_)) { "Title" } else { "Video" }));
-            tabs.push((2, "Effects"));
-        }
-        if sound.is_some() {
-            tabs.push((1, "Audio"));
-        }
-        if !tabs.iter().any(|t| t.0 == app.inspector_tab) {
-            app.inspector_tab = tabs[0].0;
-        }
-        ui.horizontal(|ui| {
-            for (i, title) in &tabs {
-                if tab(ui, title, app.inspector_tab == *i).clicked() {
-                    app.inspector_tab = *i;
-                }
+    let mut tabs = Vec::new();
+    if !video.is_empty() {
+        tabs.push((0, if matches!(clip.kind, ClipKind::Title(_)) { "Title" } else { "Video" }));
+    }
+    if clip.media_id().is_some() || clip.nested_id().is_some() {
+        tabs.push((3, "Speed"));
+    }
+    if !video.is_empty() {
+        tabs.push((2, "Effects"));
+        tabs.push((4, "Color"));
+    }
+    if sound.is_some() {
+        tabs.push((1, "Audio"));
+    }
+    if !tabs.iter().any(|t| t.0 == app.inspector_tab) {
+        app.inspector_tab = tabs[0].0;
+    }
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+    ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, th().line));
+    let inner = r.shrink2(egui::vec2(6.0, 0.0));
+    within(ui, r, egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::BOTTOM)), |ui| {
+        ui.spacing_mut().item_spacing.x = ((inner.width() - 268.0) / 5.0).clamp(0.0, 8.0);
+        for (i, title) in &tabs {
+            if tab(ui, title, app.inspector_tab == *i).clicked() {
+                app.inspector_tab = *i;
             }
-        });
-        ui.add_space(4.0);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.inspector_tab {
-            1 => {
-                if let Some(c) = &sound {
-                    audio_tab(app, ui, &audio, c);
-                }
+        }
+    });
+    body(ui, |ui| match app.inspector_tab {
+        1 => {
+            if let Some(c) = &sound {
+                audio_tab(app, ui, &audio, c);
             }
-            2 => effects_tab(app, ui, &video, &clip),
-            _ => video_tab(app, ui, &video, &clip),
+        }
+        2 => effects_tab(app, ui, &video, &clip),
+        3 => speed_tab(app, ui, &clip, sound.as_ref()),
+        4 => color_tab(app, ui, &video, &clip),
+        _ => video_tab(app, ui, &video, &clip),
+    });
+}
+
+fn body(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
+    egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 8, top: 4, bottom: 0 }).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - 4.0);
+            f(ui)
         });
     });
+}
+
+/// What is selected: its sign, name and length, and the switches for the whole clip.
+fn head(app: &mut App, ui: &mut Ui, track: TrackRef, clip: &Arc<Clip>, count: usize) {
+    let (icon, color) = match (&clip.kind, track.kind) {
+        (_, TrackKind::Subtitle) => (Icon::Captions, th().clip_title),
+        (_, TrackKind::Audio) => (Icon::Music, th().clip_audio),
+        (ClipKind::Title(_), _) => (Icon::Titles, th().clip_title),
+        (ClipKind::Nested { .. } | ClipKind::Composition, _) => (Icon::Folder, th().clip_nested),
+        (ClipKind::Adjustment, _) => (Icon::Filters, th().clip_adjust),
+        (ClipKind::Solid(_) | ClipKind::Generator(_), _) => (Icon::Shapes, th().clip_solid),
+        _ => (Icon::Film, th().clip_video),
+    };
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), egui::Sense::hover());
+    let sign = egui::Rect::from_min_size(r.min + egui::vec2(12.0, 9.0), egui::vec2(28.0, 28.0));
+    ui.painter().rect_filled(sign, size::ROUND, color);
+    draw_icon(ui.painter(), sign.shrink(6.5), icon, egui::Color32::WHITE);
+    let more = if count > 2 { format!("  (+{})", count - 1) } else { String::new() };
+    let shown = match &clip.kind {
+        ClipKind::Title(t) => t.text.lines().next().unwrap_or("").to_string(),
+        _ => clip.name.clone(),
+    };
+    let w = r.width() - 52.0 - 62.0;
+    let g = fit_text(ui.painter(), &format!("{shown}{more}"), heavy(12.5), th().bright, w);
+    ui.painter().galley(egui::pos2(sign.right() + 10.0, r.top() + 7.0), g, th().bright);
+    let speed = if clip.speed != 1.0 || clip.reverse { format!("  ·  {}{:.0} %", if clip.reverse { "−" } else { "" }, clip.speed * 100.0) } else { String::new() };
+    let text = format!("{}  ·  {}{speed}", app.t().track_name(track), timecode(clip.duration, app.t().fps));
+    let g = fit_text(ui.painter(), &text, egui::FontId::proportional(11.0), th().dim, w);
+    ui.painter().galley(egui::pos2(sign.right() + 10.0, r.top() + 24.0), g, th().dim);
+    let side = egui::Rect::from_min_max(egui::pos2(r.right() - 62.0, r.top()), egui::pos2(r.right() - 8.0, r.bottom()));
+    within(ui, r, egui::UiBuilder::new().max_rect(side).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if sized_icon(ui, if clip.enabled { Icon::Eye } else { Icon::EyeOff }, !clip.enabled, "Switch the clip on or off (D)", 24.0).clicked() {
+            app.run("enable");
+        }
+        if sized_icon(ui, Icon::Key, app.keyframes.open, "Show all keyframes and curves", 24.0).clicked() {
+            app.run("keyframes");
+        }
+    });
+}
+
+/// With nothing selected: the film itself.
+fn film(app: &mut App, ui: &mut Ui) {
+    let t = app.t().clone();
+    body(ui, |ui| {
+        section(ui, "Film", |ui| {
+            let line = |ui: &mut Ui, label: &str, text: String| {
+                ui.horizontal(|ui| {
+                    name(ui, label);
+                    ui.add(egui::Label::new(RichText::new(text).color(th().text)).truncate());
+                });
+            };
+            line(ui, "Timeline", t.name.clone());
+            line(ui, "Size", format!("{} × {}  ({})", t.width, t.height, crate::tools::shape(t.width, t.height)));
+            line(ui, "Frame rate", format!("{} fps", t.fps.label()));
+            line(ui, "Length", timecode(t.duration(), t.fps));
+            line(ui, "Tracks", format!("{} {}, {} {}", t.video.len(), tr("video"), t.audio.len(), tr("audio")));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if labelled(ui, Icon::Gear, "Settings", "Name, size and frame rate").clicked() {
+                    app.open_settings();
+                }
+                if labelled(ui, Icon::Frame, "Change Shape", "Wide, upright or square").clicked() {
+                    app.run("reframe");
+                }
+            });
+        });
+        empty(ui, Icon::Arrow, "Nothing is selected", "Click a clip in the timeline to change its size, speed, colour and sound here.");
+    });
+}
+
+/// Speed, the curve of it, and how pictures between are made.
+fn speed_tab(app: &mut App, ui: &mut Ui, clip: &Arc<Clip>, sound: Option<&Arc<Clip>>) {
+    let ids = app.with_links(&[clip.id]);
+    ui.add_space(6.0);
+    ui.label(RichText::new(tr("Quick choices")).color(th().dim).small());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+        for p in [25.0, 50.0, 75.0, 100.0, 150.0, 200.0, 400.0] {
+            let on = (clip.speed * 100.0 - p).abs() < 0.05;
+            if ui.add(egui::Button::new(format!("{}×", p / 100.0)).selected(on)).clicked() && !on {
+                let back = clip.reverse;
+                app.edit("Change Speed", |t| t.set_speed(&ids, p / 100.0, back, true));
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if labelled(ui, Icon::PlayBack, if clip.reverse { "Forwards" } else { "Backwards" }, "Turn the direction around").clicked() {
+            let (s, r) = (clip.speed, !clip.reverse);
+            app.edit("Reverse", |t| t.set_speed(&ids, s, r, true));
+        }
+        if labelled(ui, Icon::Freeze, "Freeze Frame", "Hold the picture under the playhead for two seconds").clicked() {
+            app.freeze_frame();
+        }
+    });
+    ui.add_space(4.0);
+    super::extras::speed(app, ui, clip, clip.media_id().is_some() && app.t().find(clip.id).is_some_and(|f| f.0.kind == TrackKind::Audio));
+    if let Some(s) = sound.filter(|s| s.id != clip.id) {
+        section(ui, "Sound", |ui| {
+            if let Some(on) = super::extras::switch(ui, "Pitch Follows", s.tape) {
+                change(app, "Pitch Follows Speed", &ids, false, |c| c.tape = on);
+            }
+        });
+    }
+    settle(app, ui);
+}
+
+/// The adjustments most films need, on the clip's first node. Everything else is a page away.
+fn color_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
+    use ParamId::*;
+    let groups: [(&str, &[(ParamId, &str)]); 2] = [
+        ("Light", &[(GainY, "Brightness"), (Contrast, "Contrast"), (Highlights, "Highlights"), (Shadows, "Shadows"), (GammaY, "Midtones"), (LiftY, "Blacks")]),
+        ("Color", &[(Temperature, "Temperature"), (Tint, "Tint"), (Saturation, "Saturation"), (Boost, "Vibrance"), (Hue, "Hue")]),
+    ];
+    for (title, rows) in groups {
+        let touched = clip.grade.nodes.first().is_some_and(|n| rows.iter().any(|r| n.params.get(r.0) != Anim::new(r.0.info().default)));
+        let mut reset = false;
+        section_with(ui, title, true, |ui| reset = touched && sized_icon(ui, Icon::Reset, false, "Reset the section", 20.0).clicked(), |ui| {
+            for (p, label) in rows {
+                slot_row(app, ui, ids, clip, Slot::Grade(0, *p), label);
+            }
+        });
+        if reset {
+            change(app, "Reset Color", ids, false, |c| {
+                for (p, _) in rows {
+                    c.grade.node_mut(0).params.modify(*p, |a| *a = Anim::new(p.info().default));
+                }
+            });
+        }
+    }
+    section(ui, "Detail", |ui| {
+        slot_row(app, ui, ids, clip, Slot::Grade(0, Crisp), "Sharpen");
+        slot_row(app, ui, ids, clip, Slot::Grade(0, MidDetail), "Clarity");
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        if labelled(ui, Icon::Wheel, "All Color Tools", "Wheels, curves, masks with tracking, scopes").clicked() {
+            app.go_page(Page::Color);
+        }
+        if labelled(ui, Icon::Filters, "Looks", "Finished looks in the browser at the left").clicked() {
+            app.prefs.layout.browser = true;
+            app.prefs.layout.shelf = crate::prefs::Shelf::Filters;
+        }
+    });
+    if clip.grade.nodes.len() > 1 {
+        ui.label(RichText::new(format!("{} {}", clip.grade.nodes.len(), tr("nodes; these sliders change the first one"))).color(th().dim).small());
+    }
+    settle(app, ui);
 }
 
 fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
@@ -280,10 +434,17 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
     }
     use ParamId::*;
     if clip.kind != ClipKind::Adjustment {
-        section(ui, "Transform", |ui| {
+        let moved = [ZoomX, ZoomY, PosX, PosY, Rotation, AnchorX, AnchorY];
+        let touched = moved.iter().any(|p| clip.params.get(*p) != Anim::new(p.info().default));
+        let (mut reset, mut link) = (false, false);
+        let linked = app.scale_linked;
+        section_with(ui, "Transform", true, |ui| {
+            reset = touched && sized_icon(ui, Icon::Reset, false, "Reset the section", 20.0).clicked();
+            link = sized_icon(ui, Icon::Link, linked, "Scale X and Y change together", 20.0).clicked();
+        }, |ui| {
             for (p, l) in [
-                (ZoomX, "Zoom X"),
-                (ZoomY, "Zoom Y"),
+                (ZoomX, "Scale X"),
+                (ZoomY, "Scale Y"),
                 (PosX, "Position X"),
                 (PosY, "Position Y"),
                 (Rotation, "Rotation"),
@@ -302,13 +463,21 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                 }
             });
         });
-        section(ui, "Cropping", |ui| {
+        if link {
+            app.scale_linked = !app.scale_linked;
+        }
+        if reset {
+            change(app, "Reset Transform", ids, false, |c| moved.iter().for_each(|p| c.params.modify(*p, |a| *a = Anim::new(p.info().default))));
+        }
+        let cropped = [CropL, CropR, CropT, CropB].iter().any(|p| clip.params.get(*p) != Anim::new(0.0));
+        section_with(ui, "Cropping", cropped, |_| (), |ui| {
             for (p, l) in [(CropL, "Left"), (CropR, "Right"), (CropT, "Top"), (CropB, "Bottom")] {
                 param(app, ui, ids, clip, p, l);
             }
         });
     }
-    section(ui, "Composite", |ui| {
+    section(ui, "Opacity and Blending", |ui| {
+        param(app, ui, ids, clip, Opacity, "Opacity");
         ui.horizontal(|ui| {
             name(ui, "Mode");
             let mut mode = clip.blend;
@@ -321,12 +490,10 @@ fn video_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
                 change(app, "Composite Mode", ids, false, |c| c.blend = mode);
             }
         });
-        param(app, ui, ids, clip, Opacity, "Opacity");
     });
     if clip.kind != ClipKind::Adjustment {
         super::extras::zoom_move(app, ui, ids, clip);
     }
-    super::extras::speed(app, ui, clip, false);
     super::extras::stabilize(app, ui, clip);
     settle(app, ui);
 }
@@ -352,13 +519,16 @@ fn title(app: &mut App, ui: &mut Ui, ids: &[Id], now: &Title) {
 }
 
 fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
-    section(ui, "Audio", |ui| {
+    section(ui, "Volume", |ui| {
         param(app, ui, ids, clip, ParamId::Volume, "Volume");
         param(app, ui, ids, clip, ParamId::Pan, "Pan");
         param(app, ui, ids, clip, ParamId::Pitch, "Pitch");
     });
+    super::browser::tool(app, ui, Icon::Volume, "even-loudness", "");
+    super::browser::tool(app, ui, Icon::Blade, "remove-pauses", "");
+    super::browser::tool(app, ui, Icon::Beat, if app.has_beats() { "forget-beats" } else { "find-beats" }, "");
+    ui.add_space(4.0);
     super::extras::sound_effects(app, ui, clip);
-    super::extras::speed(app, ui, clip, true);
     section(ui, "Fades", |ui| {
         let fps = app.t().fps;
         let (mut a, mut b) = (clip.fade_in, clip.fade_out);
@@ -381,6 +551,7 @@ fn audio_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
 }
 
 fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
+    ui.add_space(6.0);
     ui.menu_button(tr("Add Effect"), |ui| {
         for g in EffectGroup::ALL {
             ui.menu_button(g.label(), |ui| {
@@ -394,8 +565,7 @@ fn effects_tab(app: &mut App, ui: &mut Ui, ids: &[Id], clip: &Arc<Clip>) {
         }
     });
     if clip.effects.is_empty() {
-        ui.add_space(6.0);
-        ui.label(RichText::new(tr("No effects on this clip")).color(th().dim));
+        empty(ui, Icon::Sparkle, "No effects on this clip", "Choose one in the Effects browser, or drag it onto the clip.");
     }
     // Effects are edited on the clip shown; other selected clips may have different ones.
     let one = [clip.id];

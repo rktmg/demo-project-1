@@ -96,7 +96,7 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
     (
         "Editing",
         &[
-            "insert", "overwrite", "replace", "place-on-top", "append", "split", "join", "delete", "ripple-delete", "trim-start",
+            "insert", "overwrite", "replace", "place-on-top", "append", "fit-to-fill", "ripple-overwrite", "swap-left", "swap-right", "split", "join", "delete", "ripple-delete", "trim-start",
             "trim-end", "ripple-start", "ripple-end", "select-edit", "cycle-edit", "extend-edit", "nudge-left", "nudge-right",
             "nudge-left-more", "nudge-right-more", "clip-up", "clip-down", "transition", "speed", "enable", "link", "undo", "redo",
             "cut", "copy", "paste", "paste-insert", "paste-attributes", "select-all", "select-none", "select-forward", "select-backward",
@@ -107,11 +107,11 @@ pub const SUBJECTS: &[(&str, &[&str])] = &[
         &[
             "compound", "decompose", "open-nested", "leave-nested", "multicam", "multicam-view", "angle-1", "angle-2", "angle-3", "angle-4",
             "angle-5", "angle-6", "angle-7", "angle-8", "angle-9", "sync-sound", "find-cuts", "stabilize", "freeze", "caption",
-            "split-caption", "record",
+            "split-caption", "auto-captions", "record", "remove-pauses", "find-beats", "forget-beats", "even-loudness", "reframe",
         ],
     ),
-    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "keyframes", "zoom-in", "zoom-out", "zoom-fit", "cinema", "edit-index", "palette", "preferences"]),
+    ("Tools and View", &["tool-select", "tool-trim", "tool-blade", "snapping", "linked", "keyframes", "zoom-in", "zoom-out", "zoom-fit", "cinema", "edit-index", "overview", "browser", "inspector-panel", "reset-layout", "page-media", "page-cut", "page-edit", "page-composite", "page-color", "page-audio", "page-deliver", "palette", "preferences"]),
     ("Color Page", &["node-serial", "node-parallel", "node-layer", "node-toggle", "node-delete", "bypass", "highlight", "grab-still"]),
     ("Compositing Page", &["comp-find", "comp-view", "comp-toggle", "comp-rename", "comp-duplicate", "comp-delete", "comp-fit"]),
-    ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "project-settings", "new-timeline", "shortcuts", "quit"]),
+    ("Files", &["new", "open", "save", "save-as", "import", "import-timeline", "export-timeline", "import-subtitles", "export-subtitles", "proxies", "find-missing", "versions", "project-settings", "new-timeline", "shortcuts", "quit"]),
 ];

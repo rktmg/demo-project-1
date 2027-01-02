@@ -318,7 +318,7 @@ pub enum ClipKind {
 
 macro_rules! transitions {
     ($($id:ident $label:literal,)*) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum TransitionKind {
             $($id,)*
             /// Sound: equal power (+3 dB).
@@ -1337,6 +1337,93 @@ impl Project {
         self.timelines.iter().any(|t| {
             t.clips().any(|c| c.media_id() == Some(id) || c.comp.as_ref().is_some_and(|g| g.media().any(|m| m == id)))
         })
+    }
+
+    // ---- folders of the media pool ----
+
+    /// The folders in use, those that are empty included.
+    pub fn folders(&self) -> Vec<String> {
+        let mut v = self.bins.clone();
+        for m in self.media.iter().filter(|m| !m.bin.is_empty()) {
+            if !v.contains(&m.bin) {
+                v.push(m.bin.clone());
+            }
+        }
+        v.sort_by_key(|b| b.to_lowercase());
+        v
+    }
+
+    /// Makes a folder and returns its name, which gets a number when it is taken.
+    pub fn add_folder(&mut self, name: &str) -> String {
+        let (name, all) = (name.trim(), self.folders());
+        let name = if name.is_empty() { "Folder" } else { name };
+        let new = (1..).map(|n| if n == 1 { name.to_string() } else { format!("{name} {n}") }).find(|n| !all.contains(n)).unwrap();
+        self.bins.push(new.clone());
+        new
+    }
+
+    /// Puts media into a folder; an empty name takes it out.
+    pub fn move_to_folder(&mut self, ids: &[Id], folder: &str) {
+        for m in self.media.iter_mut().filter(|m| ids.contains(&m.id) && m.bin != folder) {
+            Arc::make_mut(m).bin = folder.into();
+        }
+    }
+
+    /// Gives a folder another name; an empty one dissolves it, its media stay in the pool.
+    pub fn rename_folder(&mut self, old: &str, new: &str) {
+        let ids: Vec<Id> = self.media.iter().filter(|m| m.bin == old).map(|m| m.id).collect();
+        self.bins.retain(|b| b != old && b != new);
+        if !new.is_empty() {
+            self.bins.push(new.into());
+        }
+        self.move_to_folder(&ids, new);
+    }
+
+    // ---- other shapes of a timeline ----
+
+    /// Gives the active timeline another size. Pictures that filled the old frame fill the new
+    /// one when `fill`, else they are shown whole; small pictures and texts keep their place.
+    pub fn reframe(&mut self, width: u32, height: u32, fill: bool) {
+        let sizes: std::collections::HashMap<Id, (f64, f64)> =
+            self.media.iter().filter(|m| m.has_video()).map(|m| (m.id, (m.width.max(1) as f64, m.height.max(1) as f64))).collect();
+        let t = self.timeline_mut();
+        let (old, new) = ((t.width as f64, t.height as f64), (width as f64, height as f64));
+        // How much larger a picture is when it fills a frame than when it fits into it.
+        let extra = |m: (f64, f64), f: (f64, f64)| {
+            let (x, y) = (f.0 / m.0, f.1 / m.1);
+            x.max(y) / x.min(y)
+        };
+        let (sx, sy) = (new.0 / old.0, new.1 / old.1);
+        let times = |c: &mut Clip, p: ParamId, k: f64| {
+            if (k - 1.0).abs() > 1e-9 && (p.info().default != 0.0 || c.params.get(p) != Default::default()) {
+                c.params.modify(p, |a| {
+                    a.base *= k;
+                    a.keys.iter_mut().for_each(|x| x.value *= k);
+                });
+            }
+        };
+        for track in &mut t.video {
+            for c in &mut track.clips {
+                let c = Arc::make_mut(c);
+                match &mut c.kind {
+                    ClipKind::Title(x) => x.size *= sx.min(sy).min(1.0) as f32,
+                    ClipKind::Media { .. } | ClipKind::Nested { .. } => {
+                        let m = c.media_id().and_then(|m| sizes.get(&m).copied()).unwrap_or(old);
+                        // What was shown smaller than the frame is a picture in the picture.
+                        let z = c.params.at(ParamId::ZoomX, 0);
+                        if fill && z >= 0.95 {
+                            let k = extra(m, new) * (z / extra(m, old)).max(1.0) / z;
+                            times(c, ParamId::ZoomX, k);
+                            times(c, ParamId::ZoomY, k);
+                        }
+                        times(c, ParamId::PosX, sx);
+                        times(c, ParamId::PosY, sy);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (t.width, t.height) = (width, height);
     }
 
     /// Makes data from a file safe to work with: whatever breaks a rule is fixed or dropped.

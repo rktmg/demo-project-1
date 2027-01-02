@@ -97,36 +97,71 @@ fn one(app: &mut App, ui: &mut Ui, which: Viewer) {
     }
     head(app, ui, which, &i, active);
     let r = ui.available_rect_before_wrap();
-    let picture = Rect::from_min_max(r.min, pos2(r.max.x, r.max.y - 58.0));
-    picture_area(app, ui, which, &i, picture.shrink(6.0));
-    let bar = Rect::from_min_size(pos2(r.min.x + 10.0, picture.max.y), vec2(r.width() - 20.0, 20.0));
+    let picture = Rect::from_min_max(r.min, pos2(r.max.x, r.max.y - 60.0));
+    picture_area(app, ui, which, &i, picture.shrink2(vec2(10.0, 8.0)));
+    let bar = Rect::from_min_size(pos2(r.min.x + 12.0, picture.max.y), vec2(r.width() - 24.0, 18.0));
     scrub(app, ui, which, &i, bar);
-    let foot = Rect::from_min_max(pos2(r.min.x, bar.max.y + 2.0), r.max);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| transport(app, ui, which, &i));
+    let foot = Rect::from_min_max(pos2(r.min.x + 12.0, bar.max.y), r.max - vec2(12.0, 2.0));
+    transport(app, ui, which, &i, foot);
 }
 
+/// The bar over a picture: what it is, and how it is shown.
 fn head(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, active: bool) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, th().header);
-    let c = if active { th().bright } else { th().dim };
-    let title = if which == Viewer::Source { format!("Source: {}", i.name) } else { i.name.clone() };
-    let g = fit_text(ui.painter(), &title, FontId::proportional(13.0), c, r.width() - 230.0);
-    let at = pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0);
-    ui.painter().galley(at, g, c);
+    let both = app.source.is_some() || app.multicam_view;
+    let wide = ui.available_width() > 430.0;
+    bar(ui, |ui| {
+        let c = if active { th().bright } else { th().dim };
+        if both && active {
+            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.0, th().accent);
+        }
+        let title = if which == Viewer::Source { format!("{}: {}", tr("Source"), i.name) } else { i.name.clone() };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if which == Viewer::Source {
+                if icon_button(ui, Icon::Close, false, "Close the source viewer").clicked() {
+                    app.source = None;
+                    app.viewer = Viewer::Timeline;
+                }
+            } else {
+                if icon_button(ui, Icon::Full, false, "Full screen (P)").clicked() {
+                    app.run("cinema");
+                }
+                if icon_button(ui, Icon::Crop, app.prefs.safe_areas, "Guides: what televisions and apps may cover").clicked() {
+                    app.run("safe-areas");
+                }
+                let names = ["Full Res", "Half Res", "Quarter Res"];
+                let now = [1, 2, 4].iter().position(|p| *p == app.proxy).unwrap_or(0);
+                let shown = if wide { names[now] } else { ["1/1", "1/2", "1/4"][now] };
+                egui::ComboBox::from_id_salt("res").selected_text(tr(shown)).width(if wide { 92.0 } else { 52.0 }).show_ui(ui, |ui| {
+                    for (n, k) in names.iter().zip([1, 2, 4]) {
+                        ui.selectable_value(&mut app.proxy, k, tr(n));
+                    }
+                }).response.on_hover_text(tr("Less detail plays more smoothly. Exports are always full")).named("Viewer resolution");
+                let b = egui::Button::new(egui::RichText::new(crate::tools::shape(i.size.0, i.size.1)).size(12.0));
+                if ui.add(b).on_hover_text(tr("Shape of the film: wide, upright or square")).clicked() {
+                    app.run("reframe");
+                }
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(title).font(heavy(12.5)).color(c)).truncate());
+            });
+        });
+    });
+}
+
+/// The time under the playhead as a field: typing a time goes there.
+fn clock(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, field: Rect) {
     let tc = timecode(i.start + i.frame, i.fps);
-    // The timecode is a field: typing a time goes there.
-    let field = Rect::from_min_max(pos2(r.max.x - 100.0, r.min.y + 4.0), pos2(r.max.x - 6.0, r.max.y - 4.0));
     let id = ui.scope_id().with(("tc", which == Viewer::Source));
     let mut text = ui.data(|d| d.get_temp::<String>(id));
     let editing = text.is_some();
     let mut shown = text.clone().unwrap_or(tc);
     let edit = egui::TextEdit::singleline(&mut shown)
         .id(id.with("edit"))
-        .font(FontId::monospace(12.5))
+        .font(FontId::monospace(13.0))
         .text_color(th().bright)
-        .frame(egui::Frame::NONE)
-        .align(Align2::RIGHT_CENTER);
-    let resp = ui.put(field, edit).named("Timecode");
+        .frame(egui::Frame::NONE);
+    let resp = ui.put(field, edit).on_hover_text(tr("Click and type a time to go there")).named("Timecode");
     if resp.gained_focus() {
         text = Some(String::new());
     } else if resp.has_focus() && editing {
@@ -147,26 +182,6 @@ fn head(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, active: bool) {
         Some(t) => drop(d.insert_temp(id, t)),
         None => d.remove::<String>(id),
     });
-    if which == Viewer::Timeline {
-        let left = Rect::from_min_size(r.min + vec2(6.0, 4.0), vec2(90.0, 20.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-            let names = ["Full Res", "Half Res", "Quarter Res"];
-            let now = [1, 2, 4].iter().position(|p| *p == app.proxy).unwrap_or(0);
-            egui::ComboBox::from_id_salt("res").selected_text(tr(names[now])).width(86.0).show_ui(ui, |ui| {
-                for (n, k) in names.iter().zip([1, 2, 4]) {
-                    ui.selectable_value(&mut app.proxy, k, tr(n));
-                }
-            }).response.named("Viewer resolution");
-        });
-    } else {
-        let left = Rect::from_min_size(r.min + vec2(6.0, 4.0), vec2(20.0, 20.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-            if ui.small_button("×").on_hover_text(tr("Close the source viewer")).clicked() {
-                app.source = None;
-                app.viewer = Viewer::Timeline;
-            }
-        });
-    }
 }
 
 fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect) {
@@ -198,12 +213,7 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
         wipe(app, ui, r);
     }
     if which == Viewer::Timeline && app.prefs.safe_areas && !app.cinema {
-        for k in [0.9, 0.8] {
-            outline(ui.painter(), Rect::from_center_size(r.center(), r.size() * k), Color32::from_white_alpha(90), 1.0);
-        }
-        for d in [vec2(10.0, 0.0), vec2(0.0, 10.0)] {
-            ui.painter().line_segment([r.center() - d, r.center() + d], Stroke::new(1.0, Color32::from_white_alpha(90)));
-        }
+        guides(ui, r, i.size);
     }
     let resp = ui.interact(r, ui.scope_id().with(("picture", key)), Sense::click_and_drag());
     if which == Viewer::Source {
@@ -214,7 +224,7 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
     }
     if resp.dnd_hover_payload::<Payload>().is_some() {
         outline(ui.painter(), r, th().accent, 2.0);
-        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, "Overwrite at the playhead", 18.0, th().bright);
+        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, tr("Overwrite at the playhead"), 18.0, th().bright);
     }
     if let Some(p) = resp.dnd_release_payload::<Payload>() {
         match (*p).clone() {
@@ -243,13 +253,113 @@ fn picture_area(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, area: Rect)
     }
     transform_box(app, ui, r, k, &resp);
     if app.t().duration() == 0 {
-        let text = if app.doc.project().media.is_empty() {
-            "Drop video, sound or pictures here,\nor press Ctrl+I to import"
+        if app.doc.project().media.is_empty() && !app.cinema {
+            welcome(app, ui, area);
         } else {
-            "Drag a clip from the Media Pool to the timeline"
-        };
-        label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, th().dim);
+            let text = tr("Press the plus on a clip, or drag it to the timeline");
+            label_at(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 13.0, Color32::from_gray(150));
+        }
     }
+}
+
+/// What televisions cut off, or on upright films, what apps lay over the picture.
+fn guides(ui: &mut Ui, r: Rect, size: (u32, u32)) {
+    let p = ui.painter();
+    let faint = Stroke::new(1.0, Color32::from_white_alpha(90));
+    if size.1 > size.0 {
+        // Roughly where the buttons and texts of short-video apps are.
+        let clear = Rect::from_min_max(r.min + vec2(r.width() * 0.05, r.height() * 0.12), pos2(r.right() - r.width() * 0.17, r.bottom() - r.height() * 0.2));
+        let dark = Color32::from_black_alpha(110);
+        for part in [
+            Rect::from_min_max(r.min, pos2(r.right(), clear.top())),
+            Rect::from_min_max(pos2(r.left(), clear.bottom()), r.max),
+            Rect::from_min_max(pos2(clear.right(), clear.top()), pos2(r.right(), clear.bottom())),
+        ] {
+            p.rect_filled(part, 0.0, dark);
+        }
+        p.rect_stroke(clear, 2.0, faint, egui::StrokeKind::Inside);
+        label_at(p, pos2(r.center().x, r.bottom() - 6.0), Align2::CENTER_BOTTOM, tr("Apps may cover the dark parts"), 10.0, Color32::from_white_alpha(190));
+        return;
+    }
+    for k in [0.9, 0.8] {
+        outline(p, Rect::from_center_size(r.center(), r.size() * k), Color32::from_white_alpha(90), 1.0);
+    }
+    for d in [vec2(10.0, 0.0), vec2(0.0, 10.0)] {
+        p.line_segment([r.center() - d, r.center() + d], faint);
+    }
+}
+
+/// An empty project: the first steps, where the picture will be.
+fn welcome(app: &mut App, ui: &mut Ui, area: Rect) {
+    ui.painter().rect_filled(area.expand2(vec2(10.0, 8.0)), 0.0, th().back);
+    let recent: Vec<_> = app.prefs.recent.iter().filter(|p| p.exists()).take(3).cloned().collect();
+    let shapes = [("16:9", 1920, 1080, "YouTube, television"), ("9:16", 1080, 1920, "Shorts, Reels, TikTok"), ("1:1", 1080, 1080, "Square posts"), ("4:5", 1080, 1350, "Upright posts")];
+    let high = area.height() > 300.0;
+    let h = 130.0 + if high { 108.0 } else { 0.0 } + if recent.is_empty() || !high { 0.0 } else { 26.0 + recent.len() as f32 * 24.0 };
+    let w = 380f32.min(area.width() - 8.0);
+    let r = Rect::from_center_size(area.center(), vec2(w, h.min(area.height())));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+        ui.vertical_centered(|ui| {
+            let (m, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+            super::top::mark(ui.painter(), m);
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(tr("Start a film")).font(heavy(17.0)).color(th().bright));
+            ui.label(egui::RichText::new(tr("Drop video, sound or pictures anywhere on the window")).color(th().dim));
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add_space((w - 250.0) / 2.0);
+            if primary(ui, "Import Media", vec2(122.0, 30.0)).clicked() {
+                app.import_dialog();
+            }
+            if ui.add(egui::Button::new(tr("Open Project")).min_size(vec2(118.0, 30.0))).clicked() {
+                app.run("open");
+            }
+        });
+        if !high {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.vertical_centered(|ui| ui.label(egui::RichText::new(tr("Shape of the film")).color(th().dim).small()));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let cell = (w - 24.0) / 4.0;
+            for (name, x, y, what) in shapes {
+                let (b, resp) = ui.allocate_exact_size(vec2(cell, 68.0), Sense::click());
+                let on = (app.t().width, app.t().height) == (x, y);
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Shape {name}")));
+                ui.painter().rect_filled(b, size::ROUND_CARD, if resp.hovered() { th().hover } else { th().panel });
+                if on {
+                    ui.painter().rect_stroke(b, size::ROUND_CARD, Stroke::new(1.5, th().accent), egui::StrokeKind::Inside);
+                }
+                let k = 28.0 / x.max(y) as f32;
+                let f = Rect::from_center_size(pos2(b.center().x, b.top() + 22.0), vec2(x as f32 * k, y as f32 * k));
+                ui.painter().rect_stroke(f, 2.0, Stroke::new(1.5, if on { th().accent } else { th().dim }), egui::StrokeKind::Inside);
+                label_at(ui.painter(), pos2(b.center().x, b.bottom() - 15.0), Align2::CENTER_CENTER, name, 12.0, th().text);
+                if resp.on_hover_text(tr(what)).clicked() {
+                    app.edit("Shape of the Film", |t| {
+                        (t.width, t.height) = (x, y);
+                        Ok(())
+                    });
+                }
+            }
+        });
+        if !recent.is_empty() {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(tr("Recent")).color(th().dim).small());
+            for p in recent {
+                let (b, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(b, size::ROUND, th().hover);
+                }
+                let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                label_at(ui.painter(), b.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, &name, 12.0, th().text);
+                if resp.on_hover_text(p.display().to_string()).clicked() {
+                    app.guarded(After::Open(p));
+                }
+            }
+        }
+    });
 }
 
 /// The still that is compared with, over a part of the picture. Its edge can be dragged.
@@ -286,8 +396,12 @@ fn transform_box(app: &mut App, ui: &mut Ui, r: Rect, k: f32, resp: &egui::Respo
         return;
     }
     let local = frame - clip.start;
-    let pts = super::windows::Map::clip(app, &clip, local, r).frame().to_vec();
-    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.0, th().selected.gamma_multiply(0.8))));
+    let pts = super::windows::Map::clip(app, &clip, local, r).frame();
+    let line = Stroke::new(1.2, th().selected);
+    ui.painter().add(egui::Shape::closed_line(pts.to_vec(), line));
+    if handles(app, ui, &clip, local, pts) {
+        return;
+    }
     if resp.drag_started() {
         app.doc.begin("Move Picture");
         let start = resp.interact_pointer_pos().unwrap_or_default() - resp.drag_delta();
@@ -314,19 +428,86 @@ fn transform_box(app: &mut App, ui: &mut Ui, r: Rect, k: f32, resp: &egui::Respo
     }
 }
 
+/// Corners that scale and a handle that turns the clip. Returns whether one is held.
+fn handles(app: &mut App, ui: &mut Ui, clip: &yc_core::Clip, local: i64, pts: [egui::Pos2; 4]) -> bool {
+    use yc_core::ParamId::*;
+    let middle = egui::Pos2::ZERO + pts.iter().fold(vec2(0.0, 0.0), |s, p| s + p.to_vec2()) / 4.0;
+    let size = (pts[1] - pts[0]).length().min((pts[3] - pts[0]).length());
+    // On tiny pictures the handles would leave no place to take the picture itself.
+    if size < 40.0 {
+        return false;
+    }
+    let top = pts[0] + (pts[1] - pts[0]) * 0.5;
+    let knob = top + (top - middle).normalized() * 20.0;
+    let turn = ui.clip_rect().contains(knob);
+    let mut held = false;
+    for (n, at) in pts.into_iter().chain(turn.then_some(knob)).enumerate() {
+        let id = ui.scope_id().with(("handle", n));
+        let resp = ui.interact(Rect::from_center_size(at, vec2(16.0, 16.0)), id, Sense::drag());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if n == 4 { "Turn the clip".into() } else { format!("Scale the clip {n}") }));
+        let hot = resp.hovered() || resp.dragged();
+        let p = ui.painter();
+        if n == 4 {
+            p.line_segment([top, knob], Stroke::new(1.0, th().selected));
+            p.circle(at, if hot { 6.0 } else { 5.0 }, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(160)));
+        } else {
+            p.rect(Rect::from_center_size(at, vec2(9.0, 9.0) * if hot { 1.2 } else { 1.0 }), 2.0, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(160)), egui::StrokeKind::Outside);
+        }
+        if resp.drag_started() {
+            app.doc.begin(if n == 4 { "Turn Picture" } else { "Scale Picture" });
+            let from = resp.interact_pointer_pos().unwrap_or(at) - resp.drag_delta();
+            ui.data_mut(|d| d.insert_temp(id, (from, middle)));
+        }
+        if resp.dragged() && app.doc.in_gesture() {
+            let (from, middle): (egui::Pos2, egui::Pos2) = ui.data(|d| d.get_temp(id)).unwrap_or((at, middle));
+            let now = resp.interact_pointer_pos().unwrap_or(from);
+            let (a, b) = (from - middle, now - middle);
+            let free = ui.input(|i| i.modifiers.shift);
+            let _ = app.doc.update(|p| {
+                let c = p.timeline_mut().clip_mut(clip.id).ok_or(yc_core::EditError::NoSuchClip)?;
+                if n == 4 {
+                    let by = (b.angle() - a.angle()).to_degrees();
+                    let by = (by + 540.0).rem_euclid(360.0) - 180.0;
+                    let mut v = c.params.at(Rotation, local) + by as f64;
+                    // Upright and level are easy to find again; Shift turns freely.
+                    let near = (v / 90.0).round() * 90.0;
+                    if !free && (v - near).abs() < 3.0 {
+                        v = near;
+                    }
+                    c.params.set(Rotation, local, (v * 10.0).round() / 10.0);
+                } else {
+                    let k = (b.length() / a.length().max(1.0)) as f64;
+                    for id in [ZoomX, ZoomY] {
+                        let v = (c.params.at(id, local) * k).clamp(0.01, 20.0);
+                        c.params.set(id, local, (v * 1000.0).round() / 1000.0);
+                    }
+                }
+                Ok(())
+            });
+            held = true;
+        }
+        if resp.drag_stopped() {
+            app.doc.commit();
+        }
+        resp.on_hover_and_drag_cursor(if n == 4 { egui::CursorIcon::Grab } else if n % 2 == 0 { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw });
+    }
+    held
+}
+
 fn scrub(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, r: Rect) {
     let resp = ui.interact(r, ui.scope_id().with(("scrub", which == Viewer::Source)), Sense::click_and_drag());
     let y = r.center().y;
     let len = i.frames.max(1) as f32;
     let x = |f: i64| r.left() + r.width() * (f as f32 / len).clamp(0.0, 1.0);
-    ui.painter().hline(r.x_range(), y, Stroke::new(3.0, th().gray(52)));
+    ui.painter().hline(r.x_range(), y, Stroke::new(3.0, th().gray(48)));
+    ui.painter().hline(r.left()..=x(i.frame), y, Stroke::new(3.0, th().gray(110)));
     if i.marks.0.is_some() || i.marks.1.is_some() {
         let (a, b) = (x(i.marks.0.unwrap_or(0)), x(i.marks.1.unwrap_or(i.frames)));
         ui.painter().hline(a..=b, y, Stroke::new(3.0, th().accent));
     }
     let head = x(i.frame);
-    ui.painter().vline(head, r.y_range(), Stroke::new(1.5, th().playhead));
-    ui.painter().circle_filled(pos2(head, y), 5.0, th().playhead);
+    let hot = resp.hovered() || resp.dragged();
+    ui.painter().circle_filled(pos2(head, y), if hot { 6.5 } else { 5.0 }, th().playhead);
     if resp.is_pointer_button_down_on() || resp.clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
             app.viewer = which;
@@ -336,33 +517,60 @@ fn scrub(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, r: Rect) {
     }
 }
 
-fn transport(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info) {
+fn transport(app: &mut App, ui: &mut Ui, which: Viewer, i: &Info, r: Rect) {
     let mut act = None;
-    ui.horizontal(|ui| {
+    let source = which == Viewer::Source;
+    // The clock at the left, the marks at the right, the buttons in the middle of the picture.
+    let y = r.center().y;
+    clock(app, ui, which, i, Rect::from_min_size(pos2(r.left(), y - 7.0), vec2(94.0, 20.0)));
+    let right = if source { 5.0 } else { 2.0 } * 28.0;
+    if r.width() > 520.0 {
+        let end = timecode(i.start + i.frames, i.fps);
+        label_at(ui.painter(), pos2(r.left() + 96.0, y), Align2::LEFT_CENTER, &format!("/  {end}"), 11.5, th().dim);
+    }
+    let mut button = |ui: &mut Ui, icon, on, tip: &str, what: u8| {
+        if icon_button(ui, icon, on, tip).clicked() {
+            act = Some(what);
+        }
+    };
+    let side = Rect::from_min_max(pos2(r.right() - right, y - 13.0), pos2(r.right(), y + 13.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(side).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let n = if which == Viewer::Source { 11.0 } else { 8.0 };
-        ui.add_space(((ui.available_width() - n * 26.0) / 2.0).max(4.0));
-        let mut button = |ui: &mut Ui, icon, on, tip: &str, what: u8| {
-            if icon_button(ui, icon, on, tip).clicked() {
-                act = Some(what);
-            }
-        };
-        button(ui, Icon::First, false, "Go to start (Home)", 0);
-        button(ui, Icon::Prev, false, "One frame back (←)", 1);
-        button(ui, Icon::PlayBack, false, "Play backwards (J)", 2);
-        let (icon, tip) = if i.playing { (Icon::Pause, "Pause (Space)") } else { (Icon::Play, "Play (Space)") };
-        button(ui, icon, i.playing, tip, 3);
-        button(ui, Icon::Next, false, "One frame forward (→)", 4);
-        button(ui, Icon::Last, false, "Go to end (End)", 5);
         button(ui, Icon::MarkIn, i.marks.0.is_some(), "Mark in (I)", 6);
         button(ui, Icon::MarkOut, i.marks.1.is_some(), "Mark out (O)", 7);
-        if which == Viewer::Source {
+        if source {
             button(ui, Icon::Insert, false, "Insert into the timeline (F9)", 8);
             button(ui, Icon::Overwrite, false, "Overwrite (F10)", 9);
             button(ui, Icon::OnTop, false, "Place on top (F12)", 10);
         }
     });
-    let Some(a) = act else { return };
+    let (few, mut play) = (r.width() < 420.0, false);
+    let w = if few { 3.0 * 28.0 + 8.0 } else { 6.0 * 28.0 + 8.0 };
+    let x = (r.center().x - w / 2.0).clamp(r.left() + 96.0, (r.right() - right - w).max(r.left() + 96.0));
+    let mid = Rect::from_min_size(pos2(x, y - 17.0), vec2(w, 34.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(mid).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if !few {
+            button(ui, Icon::First, false, "Go to start (Home)", 0);
+            button(ui, Icon::PlayBack, false, "Play backwards (J)", 2);
+        }
+        button(ui, Icon::Prev, false, "One frame back (←)", 1);
+        let (icon, tip) = if i.playing { (Icon::Pause, "Pause (Space)") } else { (Icon::Play, "Play (Space)") };
+        let (b, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+        let tip = tr(tip);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i.playing, tip));
+        ui.painter().circle_filled(b.center(), 16.0, if resp.hovered() { th().bright } else { th().text });
+        let sign = Rect::from_center_size(b.center() + vec2(if i.playing { 0.0 } else { 0.8 }, 0.0), vec2(16.0, 16.0));
+        draw_icon(ui.painter(), sign, icon, th().back);
+        if resp.on_hover_text(tip).clicked() {
+            play = true;
+        }
+        button(ui, Icon::Next, false, "One frame forward (→)", 4);
+        if !few {
+            button(ui, Icon::Last, false, "Go to end (End)", 5);
+        }
+    });
+    let Some(a) = act.or(play.then_some(3)) else { return };
     app.viewer = which;
     match a {
         0 => app.go(0),

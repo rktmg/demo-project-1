@@ -4,7 +4,9 @@ A video editor written in Rust, for macOS, Linux and Windows.
 
 ![The Edit page](docs/edit.png)
 
-[Compositing](docs/composite.png), [Color](docs/color.png), [Audio](docs/audio.png), [in Nepali](docs/nepali.png)
+[Compositing](docs/composite.png), [Color](docs/color.png), [Audio](docs/audio.png), [Export](docs/export.png),
+[in Nepali](docs/nepali.png). How the window is built: [docs/UI.md](docs/UI.md). Every feature and its test:
+[docs/FEATURES.md](docs/FEATURES.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Download
 
@@ -45,11 +47,12 @@ yamaarcut export film.yacut film.mp4 --format h264 --quality high
 | Color | node graph (serial, parallel, layer), primary and log wheels, curves, hue curves, qualifier, power windows with a tracker, LUTs, camera colour spaces, gallery of stills and looks, scopes |
 | Compositing | node graph per clip: merge, masks, keys, particles, paint, tracker, formulas; 3D text, shapes, lights and cameras |
 | Sound | mixer with buses, sends and ducking, 17 effects, automation, recording, kept pitch, loudness meter (EBU R128), CLAP plug-ins |
-| Subtitles | subtitle track with its own look, SRT and WebVTT in and out |
+| Subtitles | subtitle track with its own look, SRT and WebVTT in and out, captions from speech with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (installed separately, runs on your computer) |
+| Helpers | removing pauses, finding the beat, evening out loudness, 16:9 to 9:16, 1:1 or 4:5, finding missing media |
 | Exchange | OpenTimelineIO, FCPXML and EDL in and out |
-| Export | H.264, H.265, AV1, ProRes, DNxHR, FFV1, GIF, WAV, FLAC, MP3, AAC, PNG, TIFF and JPEG sequences; queue, cancel, in/out range, loudness target |
-| Interface | English and Nepali, four looks, own shortcuts, Premiere-like, Final-Cut-like and Vim keys, command palette, edit index |
-| Safety | atomic saving with a backup, crash recovery, relinking of moved media, proxies |
+| Export | H.264, H.265, AV1, ProRes, DNxHR, FFV1, GIF, WAV, FLAC, MP3, AAC, PNG, TIFF and JPEG sequences; queue, cancel, in/out range, loudness target, ready-made and own presets, several at once |
+| Interface | browser with moving previews and search, folders and stars for media, panels that fold and remember their size, English and Nepali, four looks, own shortcuts, Premiere-like, Final-Cut-like and Vim keys, command palette, edit index |
+| Safety | atomic saving with a backup, earlier versions, crash recovery, relinking of moved media, proxies |
 
 Every build is tested on GitHub's Linux, macOS and Windows machines, which also install the program and export a
 film with it. It has not yet been tried with a real graphics card, loudspeaker or microphone.
@@ -67,7 +70,7 @@ film with it. It has not yet been tried with a real graphics card, loudspeaker o
 | Crate | What |
 |---|---|
 | `crates/core` | project, timelines, clips, edit operations, undo, files. Pure data, no I/O but the project file |
-| `crates/media` | FFmpeg as a child process: probing, frame-exact decoding, sound cache, waveforms, thumbnails |
+| `crates/media` | FFmpeg as a child process: probing, frame-exact decoding, sound cache, waveforms, thumbnails, pauses, beats |
 | `crates/render` | compositor, effects, grade, titles, mixer, scopes, export |
 | `crates/app` | window, player, sound device, command line |
 
@@ -83,5 +86,5 @@ Rules worth knowing before changing something:
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE.md); see also [NOTICE](NOTICE.md). FFmpeg is a separate program with its own licence and is not part of this repository.
+[GPL-3.0-or-later](LICENSE.md). FFmpeg is a separate program with its own licence and is not part of this repository.
 The Devanagari font in `crates/render/fonts` is Noto Sans Devanagari, under the SIL Open Font License.

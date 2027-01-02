@@ -135,6 +135,7 @@ impl App {
     }
 
     /// Exports that are not finished.
+    #[cfg(test)]
     pub fn busy_jobs(&self) -> usize {
         self.jobs.iter().filter(|j| j.lane == Lane::Export && j.is_running()).count()
     }

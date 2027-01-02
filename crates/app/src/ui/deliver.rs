@@ -2,16 +2,155 @@
 use super::widgets::*;
 use crate::app::*;
 use crate::theme::*;
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, pos2, vec2, Rect, RichText, Sense, Ui};
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 use yc_core::time::timecode;
 use crate::lang::tr;
 use yc_render::{Format, Quality, Subtitles};
 
+/// A kind of export: what it is for and the settings that belong to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    pub name: String,
+    pub format: String,
+    pub quality: u8,
+    /// The shorter side of the picture, 0 = as the timeline.
+    pub short: u32,
+    pub bitrate: u32,
+    /// LUFS, 0 = as it is.
+    pub loudness: f64,
+}
+
+/// The kinds most films are made for: name, what it is, format, quality, short side, loudness.
+const READY: [(&str, &str, Format, Quality, u32, f64); 8] = [
+    ("YouTube 1080p", "MP4, loudness of YouTube", Format::H264, Quality::High, 1080, -14.0),
+    ("YouTube 4K", "MP4 with H.265, large and sharp", Format::H265, Quality::High, 2160, -14.0),
+    ("Shorts, Reels, TikTok", "MP4, 1080 wide on upright films", Format::H264, Quality::High, 1080, -14.0),
+    ("Small File to Send", "MP4, 720 lines", Format::H264, Quality::Small, 720, -16.0),
+    ("Master Copy", "ProRes 422 HQ, for archives and other programs", Format::ProResHq, Quality::High, 0, 0.0),
+    ("Podcast", "MP3, sound only", Format::Mp3, Quality::High, 0, -16.0),
+    ("Sound as WAV", "Without loss", Format::Wav, Quality::High, 0, 0.0),
+    ("Animated GIF", "Without sound, 480 lines", Format::Gif, Quality::Medium, 480, 0.0),
+];
+
+fn quality(n: u8) -> Quality {
+    Quality::ALL.get(n as usize).copied().unwrap_or(Quality::High)
+}
+
+impl Kept {
+    fn ready(i: usize) -> Self {
+        let (name, _, f, q, short, loudness) = READY[i];
+        Self { name: name.into(), format: f.name().into(), quality: Quality::ALL.iter().position(|x| *x == q).unwrap_or(0) as u8, short, bitrate: 0, loudness }
+    }
+
+    /// Lines of the film when its shorter side is `short`.
+    fn height(&self, t: &yc_core::Timeline) -> u32 {
+        match self.short {
+            0 => 0,
+            s if t.height > t.width => (s as f64 * t.height as f64 / t.width as f64 / 2.0).round() as u32 * 2,
+            s => s,
+        }
+    }
+
+    pub fn put(&self, app: &mut App) {
+        let h = self.height(app.t());
+        let own = app.t().height;
+        let d = &mut app.deliver;
+        d.format = Format::from_name(&self.format).unwrap_or(Format::H264);
+        // The size of the timeline itself is the better name for the same thing.
+        (d.quality, d.height, d.bitrate, d.loudness) = (quality(self.quality), if h == own { 0 } else { h }, self.bitrate, self.loudness);
+    }
+
+    fn is_set(&self, app: &App) -> bool {
+        let d = &app.deliver;
+        let h = self.height(app.t());
+        d.format.name() == self.format && d.quality == quality(self.quality) && d.bitrate == self.bitrate && d.loudness == self.loudness && (d.height == h || d.height == 0 && h == app.t().height)
+    }
+}
+
+/// The left column: kinds of export. Ticked ones are exported together.
+pub fn presets(app: &mut App, ui: &mut Ui) {
+    panel_title(ui, "What Is It For?", |_| {});
+    egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 8, top: 8, bottom: 0 }).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for (i, r) in READY.iter().enumerate() {
+                let sign = match r.2.group() {
+                    yc_render::FormatGroup::Sound => Icon::Music,
+                    yc_render::FormatGroup::Master => Icon::Folder,
+                    _ if r.0.starts_with("Shorts") => Icon::Frame,
+                    _ => Icon::Film,
+                };
+                preset(app, ui, &Kept::ready(i), sign, r.1, false);
+            }
+            let own = app.prefs.export_presets.clone();
+            ui.add_space(6.0);
+            section(ui, "Your Own", |ui| {
+                for k in &own {
+                    let f = Format::from_name(&k.format).map_or("", |f| f.label());
+                    preset(app, ui, k, Icon::StarLine, f, true);
+                }
+                if labelled(ui, Icon::Plus, "Keep These Settings", "As a kind of export of your own").clicked() {
+                    let d = &app.deliver;
+                    let n = own.len() + 1;
+                    let t = app.t();
+                    let short = if d.height == 0 { 0 } else if t.height > t.width { (d.height as f64 * t.width as f64 / t.height as f64).round() as u32 } else { d.height };
+                    let q = Quality::ALL.iter().position(|q| *q == d.quality).unwrap_or(0) as u8;
+                    let k = Kept { name: format!("{} {n}", tr("My export")), format: d.format.name().into(), quality: q, short, bitrate: d.bitrate, loudness: d.loudness };
+                    app.prefs.export_presets.push(k);
+                }
+            });
+            let ticked: Vec<Kept> = (0..READY.len()).map(Kept::ready).chain(app.prefs.export_presets.clone()).filter(|k| app.ticked.contains(&k.name)).collect();
+            if !ticked.is_empty() {
+                ui.add_space(8.0);
+                let text = format!("{} ({})", tr("Export the Ticked Ones"), ticked.len());
+                if primary(ui, &text, vec2(ui.available_width(), 32.0)).clicked() {
+                    app.export_kinds(&ticked);
+                }
+            }
+        });
+    });
+}
+
+fn preset(app: &mut App, ui: &mut Ui, k: &Kept, icon: Icon, text: &str, own: bool) {
+    let ok = Format::from_name(&k.format).is_some_and(|f| f.is_available());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
+    let on = k.is_set(app);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ok, on, format!("Preset {}", k.name)));
+    ui.painter().rect_filled(r, size::ROUND_CARD, if on { th().accent.gamma_multiply(0.2) } else if resp.hovered() { th().hover } else { th().header });
+    if on {
+        ui.painter().rect_stroke(r, size::ROUND_CARD, egui::Stroke::new(1.0, th().accent), egui::StrokeKind::Inside);
+    }
+    let c = if ok { th().bright } else { th().gray(90) };
+    draw_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(17.0, 17.0)), icon, if ok { th().accent } else { th().gray(80) });
+    let g = fit_text(ui.painter(), tr(&k.name), heavy(12.5), c, r.width() - 72.0);
+    ui.painter().galley(pos2(r.left() + 40.0, r.top() + 7.0), g, c);
+    let text = if ok { tr(text) } else { tr("This FFmpeg cannot make it") };
+    let g = fit_text(ui.painter(), text, egui::FontId::proportional(11.0), th().dim, r.width() - 72.0);
+    ui.painter().galley(pos2(r.left() + 40.0, r.top() + 25.0), g, th().dim);
+    let mut tick = app.ticked.contains(&k.name);
+    let b = Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(20.0, 20.0));
+    if ok && ui.put(b, egui::Checkbox::without_text(&mut tick)).on_hover_text(tr("Export several kinds together")).named(&format!("Tick {}", k.name)).changed() {
+        if tick { app.ticked.push(k.name.clone()) } else { app.ticked.retain(|n| *n != k.name) }
+    }
+    ui.advance_cursor_after_rect(r);
+    if resp.clicked() && ok {
+        k.put(app);
+    }
+    if own {
+        resp.context_menu(|ui| {
+            if ui.button(tr("Remove")).clicked() {
+                app.prefs.export_presets.retain(|x| x != k);
+                ui.close();
+            }
+        });
+    }
+}
+
 pub fn settings(app: &mut App, ui: &mut Ui) {
     panel_title(ui, "Export Settings", |_| {});
     egui::Frame::new().inner_margin(12.0).show(ui, |ui| {
-        let w = 200.0;
+        let w = (ui.available_width() - 100.0).clamp(180.0, 260.0);
         let row = |ui: &mut Ui, label: &str, f: &mut dyn FnMut(&mut Ui)| {
             ui.horizontal(|ui| {
                 name(ui, label);
@@ -115,9 +254,8 @@ pub fn settings(app: &mut App, ui: &mut Ui) {
             ui.label(timecode(len, app.t().fps));
         });
         ui.add_space(8.0);
-        let b = egui::Button::new(RichText::new(tr("Export")).strong().color(th().bright)).fill(th().accent_dark);
-        let size = [ui.available_width(), 32.0];
-        if ui.add_enabled_ui(len > 0, |ui| ui.add_sized(size, b)).inner.clicked() {
+        let size = vec2(ui.available_width(), 36.0);
+        if ui.add_enabled_ui(len > 0, |ui| primary(ui, "Export", size)).inner.clicked() {
             app.start_export();
         }
     });
@@ -131,9 +269,7 @@ pub fn queue(app: &mut App, ui: &mut Ui) {
         }
     });
     if app.jobs.is_empty() {
-        ui.add_space(30.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Nothing exported yet")).color(th().dim)));
-        return;
+        return empty(ui, Icon::Share, "Nothing exported yet", "Exports run beside your work: you can go on editing meanwhile.");
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for j in &app.jobs {

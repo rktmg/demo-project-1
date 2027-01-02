@@ -14,7 +14,7 @@ pub const BAND_KINDS: &[&str] = &["Off", "Bell", "Low Shelf", "High Shelf", "Low
 
 macro_rules! audio_effects {
     ($($id:ident $label:literal [$($p:tt)*];)*) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum AudioFxKind { $($id),* }
         impl AudioFxKind {
             pub const ALL: &'static [AudioFxKind] = &[$(AudioFxKind::$id),*];

@@ -200,7 +200,7 @@ impl Effect {
 
 macro_rules! generators {
     ($($id:ident $label:literal [$($p:tt)*];)*) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum GeneratorKind { $($id),* }
         impl GeneratorKind {
             pub const ALL: &'static [GeneratorKind] = &[$(GeneratorKind::$id),*];
